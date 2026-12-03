@@ -142,7 +142,7 @@ npm run e2e                       # 自動啟動 next dev，跑完看 playwright
 - **Vercel**：專案連結本 repo，push `main` 部署正式環境，PR 產生 preview（preview 需 Vercel 登入才能看）；環境變數同 `.env.local` 的兩個 `NEXT_PUBLIC_*`
 - **GitHub Actions**：
   - `ci.yml`：lint、test、build；`rls` job 用 Supabase CLI 跑三個 SQL 測試
-  - `keepalive.yml`：每天查一次資料庫，避免 Supabase 免費方案閒置被暫停；需要 repository variables `SUPABASE_URL`、`SUPABASE_PUBLISHABLE_KEY`
+  - `keepalive.yml`：每 6 小時呼叫 `keepalive()` 三次，避免 Supabase 免費方案閒置被暫停；需要 repository variables `SUPABASE_URL`、`SUPABASE_PUBLISHABLE_KEY`
 
 ## 已知限制
 

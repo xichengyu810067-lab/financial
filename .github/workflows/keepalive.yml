@@ -1,13 +1,13 @@
 name: Keep Supabase awake
 
-# Supabase 免費方案一週沒有活動就會暫停專案。每天用 publishable key 查一次資料庫，
-# 讓專案保持活躍。anon 在 RLS 下只會拿到空陣列，但這個查詢會實際碰到資料庫。
+# Supabase 免費方案一週內查詢太少就會暫停專案（官方說法：通常每天幾次查詢就夠）。
+# 每 6 小時用 publishable key 呼叫 keepalive() 三次；這個函式只回傳 1，是唯一開放給 anon 的函式。
 # 需要 repository variables：SUPABASE_URL、SUPABASE_PUBLISHABLE_KEY（publishable key 本來就公開在前端）。
 # 注意：GitHub 會在 repo 60 天沒有活動後自動停用排程，屆時到 Actions 頁面重新啟用即可。
 
 on:
   schedule:
-    - cron: "17 3 * * *" # 每天 UTC 03:17（台灣 11:17）
+    - cron: "17 1,7,13,19 * * *" # 每 6 小時（台灣 09:17、15:17、21:17、03:17）
   workflow_dispatch:
 
 permissions:
@@ -17,7 +17,7 @@ jobs:
   ping:
     runs-on: ubuntu-latest
     steps:
-      - name: 查一次資料庫
+      - name: 呼叫 keepalive()
         env:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
@@ -26,8 +26,15 @@ jobs:
             echo "請先在 repository variables 設定 SUPABASE_URL 與 SUPABASE_PUBLISHABLE_KEY"
             exit 1
           fi
-          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 \
-            "$SUPABASE_URL/rest/v1/ledgers?select=id&limit=1" \
-            -H "apikey: $SUPABASE_PUBLISHABLE_KEY")
-          echo "HTTP $code"
-          test "$code" = "200"
+          for i in 1 2 3; do
+            code=$(curl -s -o body.txt -w '%{http_code}' --max-time 30 \
+              -X POST "$SUPABASE_URL/rest/v1/rpc/keepalive" \
+              -H "apikey: $SUPABASE_PUBLISHABLE_KEY" \
+              -H "Content-Type: application/json" -d '{}') || code="連線失敗（curl 結束碼 $?）"
+            echo "第 $i 次：$code"
+            if [ "$code" != "200" ] || [ "$(cat body.txt)" != "1" ]; then
+              echo "::error::資料庫沒有正常回應（$code）。專案可能已被暫停，請到 Supabase 後台確認；暫停後 90 天內可以恢復。"
+              exit 1
+            fi
+            sleep 5
+          done

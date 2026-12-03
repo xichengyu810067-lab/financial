@@ -8,7 +8,7 @@
 --
 -- 里程碑 8 加上：
 --   * 目錄檢查：public 的表都開 RLS 且有 policy、檢視是 security_invoker、函式都固定 search_path、
---     anon 沒有任何表或函式權限、觸發器與 SECURITY DEFINER 函式不能被登入者直接呼叫。
+--     anon 沒有任何表或函式權限（keepalive() 除外）、觸發器與 SECURITY DEFINER 函式不能被登入者直接呼叫。
 --   * 自己的帳本也做不到的事：從 REST 新增／刪除帳本與個人資料、把資料搬到別人的帳本（with check）、
 --     動系統科目、繞過 confirm_inbox_item 確認入帳、改已處理的項目、偽造 created_by、
 --     拆分超過兩位小數或 50 筆、超過筆數與長度上限、淨值走勢查超過 10 年。
@@ -66,6 +66,8 @@ begin
     from pg_proc p join pg_namespace ns on ns.oid = p.pronamespace
    where ns.nspname = 'public'
      and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
+     -- 唯一例外：保持喚醒排程用的 keepalive()，只回傳 1、不碰資料表
+     and p.oid is distinct from to_regprocedure('public.keepalive()')
      and has_function_privilege('anon', p.oid, 'execute');
   if t is not null then raise exception 'FAIL anon 可以呼叫的函式：%', t; end if;
 
@@ -356,10 +358,14 @@ begin
   checked := checked + 2;
 
   -- ---------------------------------------------------------------------------
-  -- anon：表都是空的，函式都不能呼叫
+  -- anon：表都是空的，函式都不能呼叫（keepalive() 除外）
   -- ---------------------------------------------------------------------------
   perform set_config('request.jwt.claims', json_build_object('role', 'anon')::text, true);
   perform set_config('role', 'anon', true);
+
+  -- 保持喚醒排程靠這個呼叫；收回權限時這裡要先失敗，不要等到專案被暫停才發現
+  if public.keepalive() is distinct from 1 then raise exception 'FAIL anon 不能呼叫 keepalive()'; end if;
+  checked := checked + 1;
 
   foreach t in array tables || array['profiles', 'account_balances'] loop
     begin
