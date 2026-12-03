@@ -6,7 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import type { Json, Tables, TablesInsert } from "@/lib/supabase/database.types";
 import { fetchAllRows, unwrap, unwrapRows, withNumericAmount } from "./db";
 import { todayISO } from "./format";
-import { invalidateAfter } from "./invalidate";
+import { invalidateAfter, refetchFresh } from "./invalidate";
 import { keys } from "./keys";
 import type { InboxItem } from "./inbox-model";
 
@@ -64,7 +64,8 @@ export function useRecurringSync(ledgerId: string | undefined) {
         return;
       }
       if (data && data > 0) {
-        await queryClient.invalidateQueries({ queryKey: keys.inbox.all(ledgerId) });
+        // 待確認清單通常跟這個呼叫同時在抓，第一次的結果可能還沒有剛產生的項目
+        await refetchFresh(queryClient, keys.inbox.all(ledgerId));
       }
     })();
   }, [ledgerId, queryClient]);

@@ -61,3 +61,14 @@ export function affectedKeys(kind: WriteKind, ledgerId: string): QueryKey[] {
 export async function invalidateAfter(queryClient: QueryClient, kind: WriteKind, ledgerId: string): Promise<void> {
   await Promise.all(affectedKeys(kind, ledgerId).map((queryKey) => queryClient.invalidateQueries({ queryKey })));
 }
+
+/**
+ * 確定重抓：先取消進行中的請求再重新抓。
+ *
+ * 第一次還沒抓完（沒有資料）的查詢，invalidateQueries 不會重抓，而是沿用進行中的那一次；
+ * 那一次若在寫入之前就讀完資料庫，舊結果會被當成新的。打開頁面時同時「讀」又「寫」的地方要用這個。
+ */
+export async function refetchFresh(queryClient: QueryClient, queryKey: QueryKey): Promise<void> {
+  await queryClient.cancelQueries({ queryKey });
+  await queryClient.invalidateQueries({ queryKey });
+}

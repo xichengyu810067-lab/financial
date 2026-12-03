@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { QueryClient, type QueryKey } from "@tanstack/react-query";
-import { affectedKeys, invalidateAfter, type WriteKind } from "./invalidate";
+import { QueryClient, QueryObserver, type QueryKey } from "@tanstack/react-query";
+import { affectedKeys, invalidateAfter, refetchFresh, type WriteKind } from "./invalidate";
 import { keys } from "./keys";
 
 const L = "ledger-1";
@@ -75,5 +75,38 @@ describe("invalidateAfter", () => {
     await invalidateAfter(client, "account", L);
     expect(client.getQueryState(keys.inbox.pending(L))?.isInvalidated).toBe(true);
     expect(client.getQueryState(keys.entries.month(L, "2026-11"))?.isInvalidated).toBe(true);
+  });
+});
+
+describe("refetchFresh", () => {
+  it("第一次查詢還沒回來時寫入了新資料：最後看到的是新資料", async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const queryKey = keys.inbox.pending(L);
+    let rows: string[] = [];
+    let calls = 0;
+    let releaseFirst = () => {};
+    const observer = new QueryObserver(queryClient, {
+      queryKey,
+      queryFn: async () => {
+        calls += 1;
+        const snapshot = [...rows]; // 先讀資料庫，第一次的回應比較慢
+        if (calls === 1) await new Promise<void>((resolve) => (releaseFirst = resolve));
+        return snapshot;
+      },
+    });
+    const unsubscribe = observer.subscribe(() => {});
+    await Promise.resolve();
+    await expect.poll(() => calls).toBe(1);
+
+    rows = ["房租"];
+    const done = refetchFresh(queryClient, keys.inbox.all(L));
+    setTimeout(() => releaseFirst(), 20);
+    await done;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(queryClient.getQueryData(queryKey)).toEqual(["房租"]);
+    expect(calls).toBe(2);
+    unsubscribe();
+    queryClient.clear();
   });
 });
