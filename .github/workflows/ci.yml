@@ -39,7 +39,7 @@ jobs:
       - name: 啟動本機 Postgres 並套用 migrations
         run: supabase db start
       - name: 重新產生型別與 schema 快照
-        run: scripts/gen-db-artifacts.sh
+        run: bash scripts/gen-db-artifacts.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: db-artifacts
