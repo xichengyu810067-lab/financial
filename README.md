@@ -124,9 +124,10 @@ npm run e2e                       # 自動啟動 next dev，跑完看 playwright
 
 注意事項：
 
-- **E2E 連正式 Supabase**，用 `.env.local` 的 `DEV_TEST_EMAIL` 登入，只能是專用測試帳號（信箱網域不是 `.test` 會拒絕執行）
+- **每個 PR 在 CI 跑**：`e2e` job 用 `supabase start` 起本機 Supabase，帳號與資料由 `supabase/seed.sql` 建立，不連正式資料庫，也不打經濟部 API（店名用固定答案）
+- 本機要跑需要 Docker 與 Supabase CLI：`supabase start` 後，把 `NEXT_PUBLIC_*` 指到本機，`DEV_TEST_EMAIL`／`DEV_TEST_PASSWORD` 用 `seed.sql` 的帳號
+- 預設拒絕連遠端資料庫；確定要連才加 `E2E_ALLOW_REMOTE=1`，帳號信箱網域仍必須是 `.test`
 - 測試建立的交易、目標、存入、固定支出、分類規則都以 `[E2E]` 開頭，測試發票用 `ZZ` 字軌；開始前先清一次殘留，跑完自動刪除，並還原每月總支出上限、刪掉這次新增的預算
-- 因為會寫正式資料庫，只在本機手動跑，**不放進 GitHub CI**
 - 不測註冊（會真的寄信）、Google 登入（要真的 Google 帳號）、還原（會覆蓋測試帳本；由單元測試與 `restore.sql` 涵蓋）
 
 ## 備份與還原
@@ -141,7 +142,7 @@ npm run e2e                       # 自動啟動 next dev，跑完看 playwright
 
 - **Vercel**：專案連結本 repo，push `main` 部署正式環境，PR 產生 preview（preview 需 Vercel 登入才能看）；環境變數同 `.env.local` 的兩個 `NEXT_PUBLIC_*`
 - **GitHub Actions**：
-  - `ci.yml`：lint、test、build；`rls` job 用 Supabase CLI 跑三個 SQL 測試
+  - `ci.yml`：lint、test、build；`rls` job 跑三個 SQL 測試，並比對產生的 `database.types.ts` 與 `supabase/schema.sql`；`e2e` job 跑 Playwright。改了 migration 後要更新這兩個檔案：有 Docker 就跑 `scripts/gen-db-artifacts.sh`，沒有就下載 CI 產物 `db-artifacts`
   - `keepalive.yml`：每 6 小時呼叫 `keepalive()` 三次，避免 Supabase 免費方案閒置被暫停；需要 repository variables `SUPABASE_URL`、`SUPABASE_PUBLISHABLE_KEY`
 
 ## 已知限制
