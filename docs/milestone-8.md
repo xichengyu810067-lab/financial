@@ -151,7 +151,7 @@ Migration `20261120090000_milestone_8_db_limits.sql`。套用前在正式資料�
 - **固定支出偶發失敗的原因**：打開今天這一頁時，同時抓待確認清單、又呼叫 `generate_recurring_items`。產生後用 `invalidateQueries` 刷新，但 TanStack Query 對第一次還沒抓完的查詢不會重抓，而是沿用進行中的那一次；若那一次在產生之前就讀完，提醒就不會出現。改用 `refetchFresh`（先取消再重抓），單元測試重現了這個情況，拿掉修正就會失敗。
 - **還沒做**：在 GitHub 設定「必須通過 CI 才能合併」的分支保護，這是 repo 設定，要由使用者決定。
 
-### PR D 效能整理（2026-12-05 實作）
+### PR D 效能整理（2026-12-05 實作、已合併 #25，migration 已套用正式資料庫）
 
 - **伺服器端預載帳本與個人資料**：`src/lib/auth/session.ts` 的 `getSession()` 一次抓登入者、個人資料、帳本（React `cache`，同一次請求只查一次），`SessionHydration` 把結果交給 TanStack Query。`(app)`、`(book)` 外框的守門改用它，頁面、頂欄的帳本名稱與使用者選單、記帳面板都在預載之後才掛上，不會在資料送到前搶先自己查。
   - 記帳面板改由 `<EntrySheetHost />` 畫，放在守門裡；`EntrySheetProvider` 只負責狀態。
