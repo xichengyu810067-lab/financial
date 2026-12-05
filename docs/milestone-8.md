@@ -137,7 +137,16 @@ Migration `20261120090000_milestone_8_db_limits.sql`。套用前在正式資料�
 - **經過**：PR B 收回 anon 權限後，`keepalive.yml` 以 anon 查 `ledgers`，從 2026-11-21 起每天得到 401。2026-11-26～27 之間專案被 Supabase 暫停，之後排程連主機名稱都解析不到，正式站讀不到資料。2026-12-04 發現並恢復專案。
 - **原因**：PR B 沒有檢查排程用的查詢。官方文件說免費專案一週內查詢太少會被暫停，通常每天幾次查詢就夠；原本每天只有一次，失敗後等於沒有。失敗的 401 是否算活動，官方沒有說明。
 - **修正**：
-  - Migration `20261204090000_keepalive.sql`：新增 `public.keepalive()`，只回傳 1、不碰資料表、`security invoker`，只開放給 anon。
+  - Migration `20261204090000_keepalive.sql`：新增 `public.keepalive()`，只回傳 1、不碰資料表、`security invoker`，是唯一開放給 anon 的函式。
   - `rls.sql`：目錄檢查只放行這一個函式，並確認 anon 呼叫得到（共 151 項）。之後再收回權限，CI 會先失敗。
   - `keepalive.yml`：改成每 6 小時呼叫三次，確認回應是 200 且內容是 1；失敗時寫明可能已被暫停。
-- **套用順序**：先套 migration，再合併到 main（排程只在 main 生效）。
+- **套用**：2026-12-04 套用到正式資料庫（版本號 `20261203170809`，UTC），確認 anon 只能呼叫這一個函式、沒有新的安全警告；PR #23 合併後手動觸發排程，三次都回 200。
+
+### PR E E2E 移到 CI（2026-12-04 實作）
+
+- **CI 的 `e2e` job**：`supabase start`（只留資料庫、Auth、REST）→ `supabase/seed.sql` 建一位測試使用者，以本人身分呼叫 `complete_onboarding`、`save_entry` → `next dev` 跑全套 Playwright。不重試，偶發失敗要看得到；失敗時上傳報告與 trace。
+- **不碰正式資料庫**：`e2e/support.ts` 預設拒絕遠端網址，要明確設 `E2E_ALLOW_REMOTE=1` 才放行（決定事項 4 未定，先保留這個開關）。
+- **不依賴外部服務**：`/api/merchants` 在瀏覽器端攔截、回固定店名。代價是 E2E 不再驗證經濟部 API 的實際回應。
+- **型別與 schema 快照**：`scripts/gen-db-artifacts.sh` 產生 `database.types.ts` 與 `supabase/schema.sql`；`rls` job 每次重新產生並比對，忘了更新就失敗。
+- **固定支出偶發失敗的原因**：打開今天這一頁時，同時抓待確認清單、又呼叫 `generate_recurring_items`。產生後用 `invalidateQueries` 刷新，但 TanStack Query 對第一次還沒抓完的查詢不會重抓，而是沿用進行中的那一次；若那一次在產生之前就讀完，提醒就不會出現。改用 `refetchFresh`（先取消再重抓），單元測試重現了這個情況，拿掉修正就會失敗。
+- **還沒做**：在 GitHub 設定「必須通過 CI 才能合併」的分支保護，這是 repo 設定，要由使用者決定。

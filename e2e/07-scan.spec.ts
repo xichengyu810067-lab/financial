@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { decodeImage, invoicePhoto, invoiceQrTexts } from "./invoice-fixture";
-import { E2E } from "./support";
+import { E2E, stubMerchants } from "./support";
 
 const SHOTS = process.env.E2E_SCREENSHOTS;
 
@@ -28,7 +28,7 @@ test("手機條碼：設定後從使用者選單出示，再清除", async ({ pa
 });
 
 test("掃發票（上傳照片）→ 查到店名 → 依品項拆成三筆入帳；同一張不能再放進來", async ({ page, browser }) => {
-  // 22555003 是統一超商的公開統編，用來確認統編查店名
+  await stubMerchants(page, { "22555003": "統一超商股份有限公司" });
   const qr = invoiceQrTexts("22555003");
   const photo = await invoicePhoto(browser, qr.left, qr.right);
   const toasts = page.getByRole("region", { name: /Notifications/ });
@@ -73,6 +73,7 @@ test("掃發票（上傳照片）→ 查到店名 → 依品項拆成三筆入�
 });
 
 test("連續模式：掃到的發票放進待確認匣，店家記憶帶出上次的類別", async ({ page, browser }) => {
+  await stubMerchants(page, { "22555003": "統一超商股份有限公司" });
   const qr = invoiceQrTexts("22555003");
   const photo = await invoicePhoto(browser, qr.left, qr.right);
   const toasts = page.getByRole("region", { name: /Notifications/ });

@@ -62,7 +62,7 @@ export function useImportInvoices() {
             merchant_name: invoice.merchantName,
             seller_ban: invoice.sellerBan,
             invoice_no: invoice.invoiceNo,
-            items: invoice.items as unknown as Json,
+            items: invoice.items as unknown as NonNullable<Json>,
             category_id: suggestion?.category_id ?? null,
             from_account_id: suggestion?.account_id ?? null,
           };

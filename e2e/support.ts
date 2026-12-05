@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "../src/lib/supabase/database.types";
 
@@ -33,6 +34,11 @@ export async function testClient(): Promise<{ supabase: SupabaseClient<Database>
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   if (!url || !key) throw new Error("缺少 NEXT_PUBLIC_SUPABASE_URL／NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY");
+  // 預設只連本機 Supabase（CI 用 supabase start 起的），避免不小心寫到正式資料庫
+  const local = ["localhost", "127.0.0.1"].includes(new URL(url).hostname);
+  if (!local && process.env.E2E_ALLOW_REMOTE !== "1") {
+    throw new Error("E2E 預設只能連本機 Supabase；確定要對遠端資料庫跑，請加 E2E_ALLOW_REMOTE=1");
+  }
   const supabase = createClient<Database>(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
   const { error } = await supabase.auth.signInWithPassword(testAccount());
   if (error) throw new Error(`測試帳號登入失敗：${error.message}`);
@@ -84,4 +90,12 @@ export async function cleanupE2EData(state?: RunState) {
   }
   await supabase.auth.signOut();
   return counts;
+}
+
+/** 用固定答案代替 /api/merchants（它會去查經濟部 API），測試不受外部服務影響 */
+export async function stubMerchants(page: Page, names: Record<string, string>) {
+  await page.route(/\/api\/merchants\?/, (route) => {
+    const ban = new URL(route.request().url()).searchParams.get("ban") ?? "";
+    return route.fulfill({ json: { ban, name: names[ban] ?? null } });
+  });
 }

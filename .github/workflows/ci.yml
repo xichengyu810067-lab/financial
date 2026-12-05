@@ -38,6 +38,15 @@ jobs:
           version: 3.2.0 # 固定版本，升級時一起改，避免上游新版默默改變 CI 行為
       - name: 啟動本機 Postgres 並套用 migrations
         run: supabase db start
+      - name: 重新產生型別與 schema 快照
+        run: bash scripts/gen-db-artifacts.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: db-artifacts
+          path: |
+            src/lib/supabase/database.types.ts
+            supabase/schema.sql
+          retention-days: 7
       - name: RLS 與函式權限測試
         run: |
           psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -v ON_ERROR_STOP=1 -f supabase/tests/rls.sql > rls.out 2>&1 || true
@@ -53,3 +62,49 @@ jobs:
           psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -v ON_ERROR_STOP=1 -f supabase/tests/inbox.sql > inbox.out 2>&1 || true
           cat inbox.out
           grep -q 'ALL_OK' inbox.out
+      - name: 型別與 schema 快照要跟提交的一致
+        # 放最後，前面的測試才看得到結果。不一致時下載產物 db-artifacts，放回原位提交
+        run: |
+          git add -N supabase/schema.sql
+          git diff --exit-code -- src/lib/supabase/database.types.ts supabase/schema.sql
+
+  e2e:
+    # 在 CI 裡起本機 Supabase（只留資料庫、Auth、REST），用 supabase/seed.sql 的測試帳號跑 Playwright。
+    # 不連正式資料庫，也不打經濟部 API。
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TZ: Asia/Taipei # 測試裡的「今天」要跟瀏覽器（Asia/Taipei）一致
+      DEV_TEST_EMAIL: e2e@financial.test
+      DEV_TEST_PASSWORD: e2e-local-only # 只存在於 CI 的本機資料庫
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1
+        with:
+          version: 3.2.0
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: 啟動本機 Supabase
+        run: |
+          supabase start -x studio,realtime,storage-api,imgproxy,edge-runtime,logflare,vector,mailpit,postgres-meta,supavisor
+          supabase status -o env > status.env
+          val() { sed -n "s/^$1=\"\{0,1\}\([^\"]*\)\"\{0,1\}$/\1/p" status.env; }
+          key=$(val PUBLISHABLE_KEY)
+          if [ -z "$key" ]; then key=$(val ANON_KEY); fi
+          test -n "$key"
+          echo "NEXT_PUBLIC_SUPABASE_URL=$(val API_URL)" >> "$GITHUB_ENV"
+          echo "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$key" >> "$GITHUB_ENV"
+      - run: npm run e2e
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: |
+            playwright-report
+            test-results
+          retention-days: 7
