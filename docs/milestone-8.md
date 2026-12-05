@@ -162,7 +162,7 @@ Migration `20261120090000_milestone_8_db_limits.sql`。套用前在正式資料�
 - **測試**：`inbox.sql` 驗證去重、分類建議、全有或全無、來源檢查，以及 `net_worth_at` 跟資產負債表一致；`rls.sql` 驗證別人的帳本查不到也寫不進、數量上限、anon 不能呼叫。
 - **請求數**：`e2e/08-requests.spec.ts` 記錄打開今天這一頁時對 Supabase 的請求數（排在登出測試之前）。CI 實測從 16 個降到 11 個：瀏覽器不再查登入者、個人資料、帳本（-3），資產負債表 3 次改成 `net_worth_at` 1 次（-2）。
 
-### PR F Auth 設定與 CAPTCHA（2026-12-06 實作）
+### PR F Auth 設定與 CAPTCHA（2026-12-06 實作、已合併 #26）
 
 2026-12-06 使用者決定：分支保護開（連管理者也擋）、改密碼要重新驗證、最短密碼 8 碼、註冊登入加 Cloudflare Turnstile、拿掉 `E2E_ALLOW_REMOTE`。
 
@@ -171,5 +171,5 @@ Migration `20261120090000_milestone_8_db_limits.sql`。套用前在正式資料�
 - **本機設定**：`config.toml` 最短密碼 8、`secure_password_change = true`。
 - **E2E**：只能連本機 Supabase，拿掉 `E2E_ALLOW_REMOTE` 開關。
 - **後台設定與上線順序**：見 [setup-captcha.md](setup-captcha.md)。
-- **分支保護**：這個 PR 合併後開；之後文件更新也要走 PR。
+- **分支保護**：2026-12-06 已開。main 必須通過 `check`、`rls`、`e2e`，管理者也擋、禁止強制推送與刪除；之後文件更新也要走 PR。
 - **密碼外洩檢查**：Pro 方案才有，不開。
