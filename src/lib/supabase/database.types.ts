@@ -479,6 +479,35 @@ isOneToOne: false
             "account_in_ledger":
 { Args: { "p_account": string,"p_ledger": string,"p_types": (Database["public"]['Enums']["account_type"])[] }; Returns: boolean
                            },
+"add_inbox_invoices":
+{ Args: { "p_invoices": Json,"p_ledger": string,"p_source": string }; Returns: {
+              "amount": number,
+"category_id": string | null,
+"created_at": string,
+"due_date": string | null,
+"entry_date": string,
+"entry_ids": (string)[],
+"from_account_id": string | null,
+"id": string,
+"invoice_no": string | null,
+"items": NonNullable<Json>,
+"kind": Database["public"]['Enums']["entry_kind"],
+"ledger_id": string,
+"memo": string | null,
+"merchant_name": string | null,
+"recurring_rule_id": string | null,
+"resolved_at": string | null,
+"seller_ban": string | null,
+"source": string,
+"status": string,
+"to_account_id": string | null
+            }[]
+                          SetofOptions: {
+        from: "*"
+        to: "inbox_items"
+        isOneToOne: false
+        isSetofReturn: true
+      } },
 "assert_entry_balanced":
 { Args: { "p_entry_id": string }; Returns: undefined
                            },
@@ -486,9 +515,6 @@ isOneToOne: false
 { Args: { "p_as_of": string,"p_ledger": string }; Returns: {
               "account_id": string,"color": string,"icon": string,"is_archived": boolean,"month_budget": number,"month_count": number,"month_to_date": number,"monthly_budget": number,"name": string,"parent_id": string,"prev3_avg": number,"prev3_months": number,"recent_avg_entry": number,"recent_count": number,"sort_order": number
             }[]
-                           },
-"add_inbox_invoices":
-{ Args: { "p_invoices": Json,"p_ledger": string,"p_source": string }; Returns: Database["public"]["Tables"]["inbox_items"]["Row"][]
                            },
 "complete_onboarding":
 { Args: { "p_accounts": Json,"p_name": string,"p_start_date": string }; Returns: undefined
@@ -532,14 +558,14 @@ isOneToOne: false
 "move_account":
 { Args: { "p_account_id": string,"p_direction": string }; Returns: undefined
                            },
+"net_worth_at":
+{ Args: { "p_dates": (string)[],"p_ledger": string }; Returns: {
+              "as_of": string,"net_worth": number
+            }[]
+                           },
 "net_worth_by_month":
 { Args: { "p_from": string,"p_ledger": string,"p_to": string }; Returns: {
               "month": string,"net_worth": number
-            }[]
-                           },
-"net_worth_at":
-{ Args: { "p_dates": string[],"p_ledger": string }; Returns: {
-              "as_of": string,"net_worth": number
             }[]
                            },
 "recurrence_on_or_after":
