@@ -160,4 +160,4 @@ Migration `20261120090000_milestone_8_db_limits.sql`。套用前在正式資料�
 - **`net_worth_at(p_ledger, p_dates date[])`**：一次算多個日期的淨資產（最多 31 個）。今天這一頁原本為了上週、昨天、今天各算一次資產負債表，改成一次。
 - **`add_inbox_invoices(p_ledger, p_source, p_invoices jsonb)`**：去重（已在帳本裡的、同一批重複的）、分類建議、寫入在同一個交易裡完成，回傳新增的項目。掃描與匯入共用；匯入變成全有或全無，一次最多 2000 張。
 - **測試**：`inbox.sql` 驗證去重、分類建議、全有或全無、來源檢查，以及 `net_worth_at` 跟資產負債表一致；`rls.sql` 驗證別人的帳本查不到也寫不進、數量上限、anon 不能呼叫。
-- **請求數**：`e2e/08-requests.spec.ts` 記錄打開今天這一頁時對 Supabase 的請求數（排在登出測試之前）。
+- **請求數**：`e2e/08-requests.spec.ts` 記錄打開今天這一頁時對 Supabase 的請求數（排在登出測試之前）。CI 實測從 16 個降到 11 個：瀏覽器不再查登入者、個人資料、帳本（-3），資產負債表 3 次改成 `net_worth_at` 1 次（-2）。
