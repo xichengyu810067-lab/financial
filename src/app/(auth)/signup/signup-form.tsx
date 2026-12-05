@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useActionState } from "react";
 import { MailCheck } from "lucide-react";
+import { Captcha } from "@/components/auth/captcha";
 import { GoogleSignIn } from "@/components/auth/google-sign-in";
 import { Field, FormError } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
@@ -52,6 +53,7 @@ export function SignupForm() {
           <Field label="確認密碼" htmlFor="confirmPassword" error={state?.fieldErrors?.confirmPassword}>
             <Input id="confirmPassword" name="confirmPassword" type="password" autoComplete="new-password" required />
           </Field>
+          <Captcha resetKey={state} />
           <Button type="submit" disabled={pending}>
             {pending ? "建立中…" : "建立帳號"}
           </Button>
@@ -83,8 +85,9 @@ function CheckEmail({ email }: { email: string }) {
       <CardContent className="grid gap-3">
         <FormError message={state?.error} />
         {state && !state.error && <p className="text-sm text-emerald-600">已重新寄出確認信。</p>}
-        <form action={formAction}>
+        <form action={formAction} className="grid gap-3">
           <input type="hidden" name="email" value={email} />
+          <Captcha resetKey={state} />
           <Button type="submit" variant="outline" className="w-full" disabled={pending}>
             {pending ? "寄送中…" : "重寄確認信"}
           </Button>

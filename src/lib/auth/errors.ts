@@ -5,6 +5,11 @@ export function translateAuthError(error: { message: string; code?: string }): s
 
   // SMTP 設定錯誤時 Supabase 回 unexpected_failure + "Error sending confirmation/recovery email"
   if (msg.includes("error sending") && msg.includes("email")) return "確認信寄送失敗，請稍後再試；若持續發生，請聯絡管理員檢查寄信設定";
+  if (code === "captcha_failed" || msg.includes("captcha")) return "人機驗證沒有通過，請再驗證一次後送出";
+  // 後台開了「改密碼要重新驗證」：登入超過 24 小時的人不能直接改，要從重設密碼信的連結進來
+  if (code === "reauthentication_needed" || code === "reauthentication_not_valid") {
+    return "為了安全，請到「忘記密碼」重寄一封重設信，從信裡的連結改密碼";
+  }
   if (code === "invalid_credentials" || msg.includes("invalid login credentials")) return "帳號或密碼錯誤";
   if (code === "email_not_confirmed" || msg.includes("email not confirmed")) return "信箱尚未確認，請先點擊確認信中的連結";
   // 只有關閉信箱驗證時才會收到這個錯誤（開著時 Supabase 回假使用者，見 signUp）

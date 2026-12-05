@@ -22,7 +22,7 @@ export function testAccount() {
   const email = process.env.DEV_TEST_EMAIL;
   const password = process.env.DEV_TEST_PASSWORD;
   if (!email || !password) throw new Error("缺少 DEV_TEST_EMAIL／DEV_TEST_PASSWORD，請在 .env.local 設定專用測試帳號");
-  // E2E 會在正式資料庫建立與刪除資料，只准用保留網域 .test 的測試帳號，避免誤用平常記帳的帳號
+  // E2E 會建立與刪除資料，只准用保留網域 .test 的測試帳號，避免誤用平常記帳的帳號
   if (!/@[^@]+\.test$/i.test(email)) {
     throw new Error("DEV_TEST_EMAIL 必須是專用測試帳號（信箱網域以 .test 結尾），拒絕執行 E2E");
   }
@@ -34,10 +34,9 @@ export async function testClient(): Promise<{ supabase: SupabaseClient<Database>
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   if (!url || !key) throw new Error("缺少 NEXT_PUBLIC_SUPABASE_URL／NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY");
-  // 預設只連本機 Supabase（CI 用 supabase start 起的），避免不小心寫到正式資料庫
-  const local = ["localhost", "127.0.0.1"].includes(new URL(url).hostname);
-  if (!local && process.env.E2E_ALLOW_REMOTE !== "1") {
-    throw new Error("E2E 預設只能連本機 Supabase；確定要對遠端資料庫跑，請加 E2E_ALLOW_REMOTE=1");
+  // 只連本機 Supabase（CI 用 supabase start 起的），不會寫到正式資料庫
+  if (!["localhost", "127.0.0.1"].includes(new URL(url).hostname)) {
+    throw new Error("E2E 只能連本機 Supabase（supabase start），請把 NEXT_PUBLIC_SUPABASE_URL 指到本機");
   }
   const supabase = createClient<Database>(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
   const { error } = await supabase.auth.signInWithPassword(testAccount());

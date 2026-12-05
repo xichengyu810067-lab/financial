@@ -39,6 +39,11 @@ function str(formData: FormData, key: string): string {
   return typeof v === "string" ? v : "";
 }
 
+/** Turnstile 人機驗證的 token（src/components/auth/captcha.tsx）；後台沒開 CAPTCHA 時是空的 */
+function captchaToken(formData: FormData): string | undefined {
+  return str(formData, "captchaToken") || undefined;
+}
+
 export async function signUp(_prev: AuthState, formData: FormData): Promise<AuthState> {
   const raw = {
     displayName: str(formData, "displayName"),
@@ -58,6 +63,7 @@ export async function signUp(_prev: AuthState, formData: FormData): Promise<Auth
     options: {
       data: parsed.data.displayName ? { display_name: parsed.data.displayName } : undefined,
       emailRedirectTo: `${origin}/auth/callback?next=/onboarding`,
+      captchaToken: captchaToken(formData),
     },
   });
   if (error) return { error: translateAuthError(error), values };
@@ -79,7 +85,7 @@ export async function resendConfirmation(_prev: AuthState, formData: FormData): 
   const { error } = await supabase.auth.resend({
     type: "signup",
     email,
-    options: { emailRedirectTo: `${origin}/auth/callback?next=/onboarding` },
+    options: { emailRedirectTo: `${origin}/auth/callback?next=/onboarding`, captchaToken: captchaToken(formData) },
   });
   if (error) return { error: translateAuthError(error), status: "check-email", email };
   return { status: "check-email", email };
@@ -92,7 +98,10 @@ export async function signIn(_prev: AuthState, formData: FormData): Promise<Auth
   if (!parsed.success) return { fieldErrors: fieldErrorsOf(parsed.error), values };
 
   const supabase = await createClient();
-  const { error } = await supabase.auth.signInWithPassword(parsed.data);
+  const { error } = await supabase.auth.signInWithPassword({
+    ...parsed.data,
+    options: { captchaToken: captchaToken(formData) },
+  });
   if (error) return { error: translateAuthError(error), values };
 
   redirect(sanitizeNext(formData.get("next")));
@@ -156,6 +165,7 @@ export async function requestPasswordReset(_prev: AuthState, formData: FormData)
   const origin = await getOrigin();
   const { error } = await supabase.auth.resetPasswordForEmail(parsed.data.email, {
     redirectTo: `${origin}/auth/callback?next=/reset-password`,
+    captchaToken: captchaToken(formData),
   });
   if (error) return { error: translateAuthError(error), values: raw };
   return { status: "reset-sent", email: parsed.data.email };

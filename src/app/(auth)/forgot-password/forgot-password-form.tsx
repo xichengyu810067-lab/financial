@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useActionState } from "react";
+import { Captcha } from "@/components/auth/captcha";
 import { Field, FormError } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
@@ -36,6 +37,7 @@ export function ForgotPasswordForm() {
                 defaultValue={state?.values?.email ?? ""}
               />
             </Field>
+            <Captcha resetKey={state} />
             <Button type="submit" disabled={pending}>
               {pending ? "寄送中…" : "寄送重設連結"}
             </Button>

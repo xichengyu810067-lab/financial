@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useActionState } from "react";
+import { Captcha } from "@/components/auth/captcha";
 import { GoogleSignIn } from "@/components/auth/google-sign-in";
 import { Field, FormError } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
@@ -48,6 +49,7 @@ export function LoginForm() {
             忘記密碼？
           </Link>
         </div>
+        <Captcha resetKey={state} />
         <Button type="submit" disabled={pending}>
           {pending ? "登入中…" : "登入"}
         </Button>

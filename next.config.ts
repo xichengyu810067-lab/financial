@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 
 const isDev = process.env.NODE_ENV === "development";
 const isVercelPreview = process.env.VERCEL_ENV === "preview";
+/** 設了 Turnstile site key 才放行 Cloudflare 人機驗證的 script 與 iframe */
+const turnstile = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ? "https://challenges.cloudflare.com" : "";
 
 /** Supabase 的網址（REST、Auth 都在這裡）；建置時一定要有，沒有就只允許同網站 */
 function supabaseOrigin(): string | null {
@@ -25,6 +27,7 @@ function supabaseOrigin(): string | null {
  * - 'wasm-unsafe-eval'：掃發票用的 zxing-wasm 要編譯 WebAssembly。
  * - 'unsafe-eval' 只在開發模式（React 開發版會用 eval 重建錯誤堆疊）。
  * - Vercel 預覽站會注入 vercel.live 的意見回饋工具列，只在預覽站放行。
+ * - Cloudflare Turnstile（註冊、登入的人機驗證）要載入 script 與 iframe。
  */
 function contentSecurityPolicy(): string {
   const supabase = supabaseOrigin();
@@ -33,13 +36,13 @@ function contentSecurityPolicy(): string {
 
   const directives: Record<string, string[]> = {
     "default-src": ["'self'"],
-    "script-src": ["'self'", "'unsafe-inline'", "'wasm-unsafe-eval'", isDev ? "'unsafe-eval'" : "", vercelLive],
+    "script-src": ["'self'", "'unsafe-inline'", "'wasm-unsafe-eval'", isDev ? "'unsafe-eval'" : "", vercelLive, turnstile],
     "style-src": ["'self'", "'unsafe-inline'", vercelLive],
     "img-src": ["'self'", "blob:", "data:", vercelLive],
     "font-src": ["'self'", "data:", vercelLive],
     "media-src": ["'self'", "blob:"],
     "connect-src": ["'self'", supabase ?? "", supabaseWs ?? "", vercelLive],
-    "frame-src": [vercelLive || "'none'"],
+    "frame-src": vercelLive || turnstile ? [vercelLive, turnstile] : ["'none'"],
     "worker-src": ["'self'", "blob:"],
     "object-src": ["'none'"],
     "base-uri": ["'self'"],
