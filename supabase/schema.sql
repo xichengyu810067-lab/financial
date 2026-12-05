@@ -59,6 +59,106 @@ $$;
 
 ALTER FUNCTION "public"."account_in_ledger"("p_account" "uuid", "p_ledger" "uuid", "p_types" "public"."account_type"[]) OWNER TO "postgres";
 
+SET default_tablespace = '';
+
+SET default_table_access_method = "heap";
+
+
+CREATE TABLE IF NOT EXISTS "public"."inbox_items" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "ledger_id" "uuid" NOT NULL,
+    "source" "text" NOT NULL,
+    "status" "text" DEFAULT 'pending'::"text" NOT NULL,
+    "kind" "public"."entry_kind" DEFAULT 'expense'::"public"."entry_kind" NOT NULL,
+    "entry_date" "date" NOT NULL,
+    "amount" numeric(14,2) NOT NULL,
+    "from_account_id" "uuid",
+    "to_account_id" "uuid",
+    "category_id" "uuid",
+    "memo" "text",
+    "merchant_name" "text",
+    "seller_ban" "text",
+    "invoice_no" "text",
+    "items" "jsonb" DEFAULT '[]'::"jsonb" NOT NULL,
+    "recurring_rule_id" "uuid",
+    "due_date" "date",
+    "entry_ids" "uuid"[] DEFAULT '{}'::"uuid"[] NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "resolved_at" timestamp with time zone,
+    CONSTRAINT "inbox_items_amount_check" CHECK (("amount" > (0)::numeric)),
+    CONSTRAINT "inbox_items_invoice_no_check" CHECK ((("invoice_no" IS NULL) OR ("invoice_no" ~ '^[A-Z]{2}[0-9]{8}$'::"text"))),
+    CONSTRAINT "inbox_items_items_check" CHECK (("jsonb_typeof"("items") = 'array'::"text")),
+    CONSTRAINT "inbox_items_items_size" CHECK ((("jsonb_array_length"("items") <= 500) AND ("octet_length"(("items")::"text") <= 65536))),
+    CONSTRAINT "inbox_items_kind_check" CHECK (("kind" = ANY (ARRAY['expense'::"public"."entry_kind", 'income'::"public"."entry_kind", 'transfer'::"public"."entry_kind"]))),
+    CONSTRAINT "inbox_items_memo_check" CHECK ((("memo" IS NULL) OR ("char_length"("memo") <= 100))),
+    CONSTRAINT "inbox_items_merchant_name_length" CHECK ((("merchant_name" IS NULL) OR ("char_length"("merchant_name") <= 200))),
+    CONSTRAINT "inbox_items_seller_ban_check" CHECK ((("seller_ban" IS NULL) OR ("seller_ban" ~ '^[0-9]{8}$'::"text"))),
+    CONSTRAINT "inbox_items_source_check" CHECK (("source" = ANY (ARRAY['recurring'::"text", 'invoice_qr'::"text", 'invoice_csv'::"text"]))),
+    CONSTRAINT "inbox_items_status_check" CHECK (("status" = ANY (ARRAY['pending'::"text", 'confirmed'::"text", 'dismissed'::"text"])))
+);
+
+
+ALTER TABLE "public"."inbox_items" OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."add_inbox_invoices"("p_ledger" "uuid", "p_source" "text", "p_invoices" "jsonb") RETURNS SETOF "public"."inbox_items"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  if p_source is null or p_source not in ('invoice_qr', 'invoice_csv') then
+    raise exception '來源不正確' using errcode = '22023';
+  end if;
+  if p_invoices is null or jsonb_typeof(p_invoices) <> 'array' then
+    raise exception '發票資料格式不正確' using errcode = '22023';
+  end if;
+  if jsonb_array_length(p_invoices) > 2000 then
+    raise exception '一次最多放進 2000 張發票，請把檔案分開匯入' using errcode = '22023';
+  end if;
+  if not public.is_ledger_owner(p_ledger) then
+    raise exception '找不到這本帳本' using errcode = '42501';
+  end if;
+  if exists (select 1 from jsonb_array_elements(p_invoices) x where nullif(x ->> 'invoice_no', '') is null) then
+    raise exception '每張發票都要有發票號碼' using errcode = '22023';
+  end if;
+
+  -- 同一個檔案裡重複的發票只取第一張；已經在待確認匣（含已確認、已略過）的由 unique 略過。
+  -- 一張不合格（日期、金額、號碼格式、品項過多…）整批都不寫入。
+  return query
+  with incoming as (
+    select distinct on (x ->> 'invoice_no')
+           x ->> 'invoice_no' as invoice_no,
+           (x ->> 'entry_date')::date as entry_date,
+           (x ->> 'amount')::numeric as amount,
+           nullif(trim(x ->> 'merchant_name'), '') as merchant_name,
+           nullif(trim(x ->> 'seller_ban'), '') as seller_ban,
+           coalesce(x -> 'items', '[]'::jsonb) as items,
+           t.ord
+      from jsonb_array_elements(p_invoices) with ordinality as t(x, ord)
+     order by x ->> 'invoice_no', t.ord
+  ),
+  inserted as (
+    insert into public.inbox_items
+      (ledger_id, source, kind, entry_date, amount, merchant_name, seller_ban, invoice_no, items, category_id, from_account_id)
+    select p_ledger, p_source, 'expense', i.entry_date, i.amount, i.merchant_name, i.seller_ban, i.invoice_no, i.items,
+           s.category_id, s.account_id
+      from incoming i
+      left join lateral public.suggest_category(p_ledger, coalesce(i.merchant_name, ''), coalesce(i.seller_ban, '')) s on true
+     order by i.ord
+    on conflict (ledger_id, invoice_no) do nothing
+    returning *
+  )
+  select * from inserted;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."add_inbox_invoices"("p_ledger" "uuid", "p_source" "text", "p_invoices" "jsonb") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."add_inbox_invoices"("p_ledger" "uuid", "p_source" "text", "p_invoices" "jsonb") IS '發票放進待確認匣：去重、依規則或店家記憶預選類別與帳戶；回傳新放進去的項目，已存在的略過';
+
+
 
 CREATE OR REPLACE FUNCTION "public"."assert_entry_balanced"("p_entry_id" "uuid") RETURNS "void"
     LANGUAGE "plpgsql"
@@ -830,6 +930,43 @@ $$;
 
 
 ALTER FUNCTION "public"."move_account"("p_account_id" "uuid", "p_direction" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."net_worth_at"("p_ledger" "uuid", "p_dates" "date"[]) RETURNS TABLE("as_of" "date", "net_worth" numeric)
+    LANGUAGE "plpgsql" STABLE
+    SET "search_path" TO ''
+    AS $$
+#variable_conflict use_column
+begin
+  if p_dates is null or cardinality(p_dates) = 0 or array_position(p_dates, null) is not null then
+    raise exception '日期不正確' using errcode = '22023';
+  end if;
+  if cardinality(p_dates) > 31 then
+    raise exception '一次最多查 31 個日期' using errcode = '22023';
+  end if;
+
+  return query
+  select d.as_of, coalesce(sum(b.delta), 0)::numeric(14, 2)
+    from (select distinct x as as_of from unnest(p_dates) x) d
+    left join (
+      select e.entry_date, l.debit - l.credit as delta
+        from public.entry_lines l
+        join public.entries e on e.id = l.entry_id
+        join public.accounts a on a.id = l.account_id
+       where l.ledger_id = p_ledger
+         and a.type in ('asset', 'liability')
+    ) b on b.entry_date <= d.as_of
+   group by d.as_of
+   order by d.as_of;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."net_worth_at"("p_ledger" "uuid", "p_dates" "date"[]) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."net_worth_at"("p_ledger" "uuid", "p_dates" "date"[]) IS '指定日期（最多 31 個）當天結束時的淨資產；與資產負債表的資產減負債相同';
+
 
 
 CREATE OR REPLACE FUNCTION "public"."net_worth_by_month"("p_ledger" "uuid", "p_from" "date", "p_to" "date") RETURNS TABLE("month" "text", "net_worth" numeric)
@@ -1666,10 +1803,6 @@ ALTER VIEW "public"."account_balances" OWNER TO "postgres";
 COMMENT ON VIEW "public"."account_balances" IS '每個科目的目前餘額與分錄行數；line_count > 0 的科目只能封存不能刪除';
 
 
-SET default_tablespace = '';
-
-SET default_table_access_method = "heap";
-
 
 CREATE TABLE IF NOT EXISTS "public"."accounts" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
@@ -1842,43 +1975,6 @@ COMMENT ON COLUMN "public"."goals"."is_archived" IS '封存後不在今天這一
 
 COMMENT ON COLUMN "public"."goals"."achieved_at" IS '第一次達到目標金額的日期；之後餘額變動也不清掉';
 
-
-
-CREATE TABLE IF NOT EXISTS "public"."inbox_items" (
-    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
-    "ledger_id" "uuid" NOT NULL,
-    "source" "text" NOT NULL,
-    "status" "text" DEFAULT 'pending'::"text" NOT NULL,
-    "kind" "public"."entry_kind" DEFAULT 'expense'::"public"."entry_kind" NOT NULL,
-    "entry_date" "date" NOT NULL,
-    "amount" numeric(14,2) NOT NULL,
-    "from_account_id" "uuid",
-    "to_account_id" "uuid",
-    "category_id" "uuid",
-    "memo" "text",
-    "merchant_name" "text",
-    "seller_ban" "text",
-    "invoice_no" "text",
-    "items" "jsonb" DEFAULT '[]'::"jsonb" NOT NULL,
-    "recurring_rule_id" "uuid",
-    "due_date" "date",
-    "entry_ids" "uuid"[] DEFAULT '{}'::"uuid"[] NOT NULL,
-    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
-    "resolved_at" timestamp with time zone,
-    CONSTRAINT "inbox_items_amount_check" CHECK (("amount" > (0)::numeric)),
-    CONSTRAINT "inbox_items_invoice_no_check" CHECK ((("invoice_no" IS NULL) OR ("invoice_no" ~ '^[A-Z]{2}[0-9]{8}$'::"text"))),
-    CONSTRAINT "inbox_items_items_check" CHECK (("jsonb_typeof"("items") = 'array'::"text")),
-    CONSTRAINT "inbox_items_items_size" CHECK ((("jsonb_array_length"("items") <= 500) AND ("octet_length"(("items")::"text") <= 65536))),
-    CONSTRAINT "inbox_items_kind_check" CHECK (("kind" = ANY (ARRAY['expense'::"public"."entry_kind", 'income'::"public"."entry_kind", 'transfer'::"public"."entry_kind"]))),
-    CONSTRAINT "inbox_items_memo_check" CHECK ((("memo" IS NULL) OR ("char_length"("memo") <= 100))),
-    CONSTRAINT "inbox_items_merchant_name_length" CHECK ((("merchant_name" IS NULL) OR ("char_length"("merchant_name") <= 200))),
-    CONSTRAINT "inbox_items_seller_ban_check" CHECK ((("seller_ban" IS NULL) OR ("seller_ban" ~ '^[0-9]{8}$'::"text"))),
-    CONSTRAINT "inbox_items_source_check" CHECK (("source" = ANY (ARRAY['recurring'::"text", 'invoice_qr'::"text", 'invoice_csv'::"text"]))),
-    CONSTRAINT "inbox_items_status_check" CHECK (("status" = ANY (ARRAY['pending'::"text", 'confirmed'::"text", 'dismissed'::"text"])))
-);
-
-
-ALTER TABLE "public"."inbox_items" OWNER TO "postgres";
 
 
 CREATE TABLE IF NOT EXISTS "public"."ledgers" (
@@ -2540,6 +2636,17 @@ GRANT ALL ON FUNCTION "public"."account_in_ledger"("p_account" "uuid", "p_ledger
 
 
 
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE "public"."inbox_items" TO "authenticated";
+GRANT ALL ON TABLE "public"."inbox_items" TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."add_inbox_invoices"("p_ledger" "uuid", "p_source" "text", "p_invoices" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."add_inbox_invoices"("p_ledger" "uuid", "p_source" "text", "p_invoices" "jsonb") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."add_inbox_invoices"("p_ledger" "uuid", "p_source" "text", "p_invoices" "jsonb") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."assert_entry_balanced"("p_entry_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."assert_entry_balanced"("p_entry_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."assert_entry_balanced"("p_entry_id" "uuid") TO "authenticated";
@@ -2661,6 +2768,12 @@ GRANT ALL ON FUNCTION "public"."monthly_summary"("p_ledger" "uuid", "p_from" "da
 REVOKE ALL ON FUNCTION "public"."move_account"("p_account_id" "uuid", "p_direction" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."move_account"("p_account_id" "uuid", "p_direction" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."move_account"("p_account_id" "uuid", "p_direction" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."net_worth_at"("p_ledger" "uuid", "p_dates" "date"[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."net_worth_at"("p_ledger" "uuid", "p_dates" "date"[]) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."net_worth_at"("p_ledger" "uuid", "p_dates" "date"[]) TO "service_role";
 
 
 
@@ -2820,11 +2933,6 @@ GRANT ALL ON TABLE "public"."goal_deposits" TO "service_role";
 
 GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE "public"."goals" TO "authenticated";
 GRANT ALL ON TABLE "public"."goals" TO "service_role";
-
-
-
-GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE "public"."inbox_items" TO "authenticated";
-GRANT ALL ON TABLE "public"."inbox_items" TO "service_role";
 
 
 

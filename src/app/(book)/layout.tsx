@@ -1,11 +1,11 @@
 import { redirect } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
 import { ThemeToggle } from "@/components/app-shell/theme-toggle";
-import { UserMenu } from "@/components/app-shell/user-menu";
-import { ClientOnly } from "@/components/client-only";
+import { SessionUserMenu } from "@/components/app-shell/session-widgets";
 import { Logo } from "@/components/journal/logo";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getProfile, requireUser } from "@/lib/auth/dal";
+import { SessionHydration } from "@/components/session-hydration";
+import { getSession } from "@/lib/auth/session";
 
 /** 封面頁的外框：只有桌面與頂欄，沒有分頁；翻開後才進到內頁外框 */
 export default function BookLayout({ children }: { children: ReactNode }) {
@@ -15,9 +15,7 @@ export default function BookLayout({ children }: { children: ReactNode }) {
         <Logo />
         <div className="flex items-center gap-2">
           <ThemeToggle />
-          <ClientOnly fallback={<Skeleton className="h-8 w-24 rounded-full" />}>
-            <UserMenu />
-          </ClientOnly>
+          <SessionUserMenu />
         </div>
       </header>
       <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-4 pb-10 md:px-6">
@@ -30,8 +28,8 @@ export default function BookLayout({ children }: { children: ReactNode }) {
 }
 
 async function BookGate({ children }: { children: ReactNode }) {
-  const user = await requireUser();
-  const profile = await getProfile(user.id);
-  if (!profile?.onboarded_at) redirect("/onboarding");
-  return <>{children}</>;
+  const session = await getSession();
+  if (!session) redirect("/login");
+  if (!session.profile?.onboarded_at) redirect("/onboarding");
+  return <SessionHydration>{children}</SessionHydration>;
 }

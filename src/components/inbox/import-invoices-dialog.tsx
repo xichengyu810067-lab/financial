@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { translateDbError } from "@/lib/ledger/errors";
 import { formatTWD } from "@/lib/ledger/format";
 import { decodeInvoiceFile, parseInvoiceCsv, summarizeInvoices, type CsvInvoice, type CsvParseResult } from "@/lib/ledger/invoice-csv";
-import { existingInvoiceNos, useImportInvoices } from "@/lib/ledger/invoice-import";
+import { existingInvoiceNos, MAX_INVOICES_PER_IMPORT, useImportInvoices } from "@/lib/ledger/invoice-import";
 
 const MAX_BYTES = 5 * 1024 * 1024;
 
@@ -51,6 +51,7 @@ export function ImportInvoicesDialog({ open, onOpenChange, ledgerId }: { open: b
         result.invoices.map((i) => i.invoiceNo),
       );
       const fresh = result.invoices.filter((i) => !existing.has(i.invoiceNo));
+      if (fresh.length > MAX_INVOICES_PER_IMPORT) return setError(`新發票有 ${fresh.length} 張，一次最多 ${MAX_INVOICES_PER_IMPORT} 張，請分成幾個月匯入`);
       setParsed({ fileName: file.name, result, fresh, duplicates: result.invoices.length - fresh.length });
     } catch (err) {
       setError(translateDbError(err));

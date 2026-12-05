@@ -23,8 +23,9 @@ interface EntrySheetApi {
 const EntrySheetContext = createContext<EntrySheetApi | null>(null);
 
 /**
- * 全站共用的記帳面板。任何頁面呼叫 useEntrySheet().openNew() 就能記一筆，
- * 面板本身只在瀏覽器端渲染（裡面有 TanStack Query）。
+ * 全站共用的記帳面板。任何頁面呼叫 useEntrySheet().openNew() 就能記一筆。
+ * 面板本身由 <EntrySheetHost /> 畫，外框把它放在伺服器預載登入資料之後，
+ * 面板查帳本時直接有資料，不會在資料送到前搶先自己查一次。
  */
 export function EntrySheetProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<EntrySheetState>({ open: false, seq: 0 });
@@ -42,11 +43,22 @@ export function EntrySheetProvider({ children }: { children: ReactNode }) {
 
   return (
     <EntrySheetContext.Provider value={api}>
-      {children}
-      <ClientOnly>
-        <EntrySheet state={state} onClose={api.close} />
-      </ClientOnly>
+      <EntrySheetStateContext.Provider value={state}>{children}</EntrySheetStateContext.Provider>
     </EntrySheetContext.Provider>
+  );
+}
+
+const EntrySheetStateContext = createContext<EntrySheetState | null>(null);
+
+/** 記帳面板本體，只在瀏覽器端渲染（裡面有 TanStack Query） */
+export function EntrySheetHost() {
+  const state = useContext(EntrySheetStateContext);
+  const api = useContext(EntrySheetContext);
+  if (!state || !api) throw new Error("EntrySheetHost 必須在 EntrySheetProvider 內使用");
+  return (
+    <ClientOnly>
+      <EntrySheet state={state} onClose={api.close} />
+    </ClientOnly>
   );
 }
 

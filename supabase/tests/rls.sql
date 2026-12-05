@@ -190,6 +190,15 @@ begin
   if n <> 0 then raise exception 'FAIL 他人拿得到類別統計'; end if;
   select count(*) into n from public.goal_progress(l1, current_date);
   if n <> 0 then raise exception 'FAIL 他人拿得到目標進度'; end if;
+  select coalesce(sum(abs(net_worth)), 0) into amount from public.net_worth_at(l1, array[current_date, month_start]);
+  if amount <> 0 then raise exception 'FAIL 他人拿得到淨資產'; end if;
+  begin
+    perform public.add_inbox_invoices(l1, 'invoice_qr', jsonb_build_array(
+      jsonb_build_object('invoice_no', 'ZZ00000001', 'entry_date', current_date, 'amount', 1)));
+    raise exception 'FAIL 他人可以把發票放進別人的待確認匣';
+  exception when insufficient_privilege then null;
+  end;
+  checked := checked + 2;
   select count(*) into n from public.suggest_category(l1, '全家', null);
   if n <> 0 then raise exception 'FAIL 他人拿得到分類建議'; end if;
   checked := checked + 1;
@@ -332,7 +341,9 @@ begin
     ['23514', format('insert into public.inbox_items (ledger_id, source, entry_date, amount, items) values (%L, %L, current_date, 1, (select jsonb_agg(i) from generate_series(1, 501) i))', l2, 'invoice_qr')],
     -- 報表日期區間
     ['22023', format('select public.net_worth_by_month(%L, current_date - 4000, current_date)', l2)],
-    ['22023', format('select public.net_worth_by_month(%L, current_date, current_date - 1)', l2)]
+    ['22023', format('select public.net_worth_by_month(%L, current_date, current_date - 1)', l2)],
+    ['22023', format('select public.net_worth_at(%L, %L::date[])', l2, (select array_agg(current_date - i) from generate_series(0, 31) i))],
+    ['22023', format('select public.add_inbox_invoices(%L, %L, (select jsonb_agg(jsonb_build_object(%L, %L)) from generate_series(1, 2001)))', l2, 'invoice_csv', 'invoice_no', 'ZZ00000001')]
   ] loop
     begin
       execute pair[2];
@@ -399,6 +410,8 @@ begin
     format('select public.monthly_summary(%L, current_date - 30, current_date)', l1),
     format('select public.daily_summary(%L, current_date - 30, current_date)', l1),
     format('select public.net_worth_by_month(%L, current_date - 30, current_date)', l1),
+    format('select public.net_worth_at(%L, array[current_date])', l1),
+    format('select public.add_inbox_invoices(%L, %L, %L::jsonb)', l1, 'invoice_qr', '[]'),
     format('select public.category_spending_stats(%L, current_date)', l1),
     format('select public.goal_progress(%L, current_date)', l1),
     format('select public.save_entry(%L::jsonb, %L::jsonb)', json_build_object('ledger_id', l1), '[]'),

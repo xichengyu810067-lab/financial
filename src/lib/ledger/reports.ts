@@ -39,6 +39,19 @@ export function useBalanceSheet(ledgerId: string | undefined, asOf: string) {
   });
 }
 
+/** 幾個日期當天結束時的淨資產（一次請求）；回傳 日期 → 淨資產 */
+export function useNetWorthAt(ledgerId: string | undefined, dates: readonly string[]) {
+  return useQuery({
+    queryKey: keys.reports.netWorthAt(ledgerId ?? "", dates),
+    enabled: Boolean(ledgerId),
+    placeholderData: keepPreviousData,
+    queryFn: async (): Promise<Map<string, number>> => {
+      const rows = unwrapRows(await createClient().rpc("net_worth_at", { p_ledger: ledgerId!, p_dates: [...dates] }));
+      return new Map(rows.map((r) => [r.as_of, Number(r.net_worth)]));
+    },
+  });
+}
+
 export function useCashFlow(ledgerId: string | undefined, from: string, to: string) {
   return useQuery({
     queryKey: keys.reports.cashflow(ledgerId ?? "", from, to),
