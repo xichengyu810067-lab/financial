@@ -487,6 +487,9 @@ isOneToOne: false
               "account_id": string,"color": string,"icon": string,"is_archived": boolean,"month_budget": number,"month_count": number,"month_to_date": number,"monthly_budget": number,"name": string,"parent_id": string,"prev3_avg": number,"prev3_months": number,"recent_avg_entry": number,"recent_count": number,"sort_order": number
             }[]
                            },
+"add_inbox_invoices":
+{ Args: { "p_invoices": Json,"p_ledger": string,"p_source": string }; Returns: Database["public"]["Tables"]["inbox_items"]["Row"][]
+                           },
 "complete_onboarding":
 { Args: { "p_accounts": Json,"p_name": string,"p_start_date": string }; Returns: undefined
                            },
@@ -532,6 +535,11 @@ isOneToOne: false
 "net_worth_by_month":
 { Args: { "p_from": string,"p_ledger": string,"p_to": string }; Returns: {
               "month": string,"net_worth": number
+            }[]
+                           },
+"net_worth_at":
+{ Args: { "p_dates": string[],"p_ledger": string }; Returns: {
+              "as_of": string,"net_worth": number
             }[]
                            },
 "recurrence_on_or_after":

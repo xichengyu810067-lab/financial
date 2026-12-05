@@ -7,6 +7,8 @@
 --   4. 發票拆成多筆：合計不對被擋；拆兩筆產生兩筆交易並記下發票號碼；記住店家
 --   5. 分類建議：先看自訂規則，再看店家記憶
 --   6. 發票號碼去重；固定支出缺帳戶或類別被擋
+--   7. add_inbox_invoices：去重（帳本裡已有、同一批重複）、分類建議、全有或全無（里程碑 8 PR D）
+--   8. net_worth_at 與資產負債表的資產減負債一致（里程碑 8 PR D）
 -- 全部通過時以 `ALL_OK` 例外結束，整個區塊回滾。
 --
 --   psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/inbox.sql 2>&1 | grep ALL_OK
@@ -20,6 +22,8 @@ declare
   ids uuid[];
   n bigint; d date; amt numeric;
   suggestion record;
+  added public.inbox_items[];
+  nw record;
   checked int := 0;
 begin
   -- ---------------------------------------------------------------------------
@@ -140,6 +144,52 @@ begin
   select count(*) into n from public.suggest_category(l1, '沒見過的店', '87654321');
   if n <> 0 then raise exception 'FAIL 沒見過的店不該有建議'; end if;
   checked := checked + 3;
+
+  -- ---------------------------------------------------------------------------
+  -- 7. add_inbox_invoices（規則「全家」→ 交通／銀行；12345678 的店家記憶 → 飲食／現金）
+  -- ---------------------------------------------------------------------------
+  select array_agg(r) into added from public.add_inbox_invoices(l1, 'invoice_csv', jsonb_build_array(
+    jsonb_build_object('invoice_no', 'AB12345678', 'entry_date', current_date, 'amount', 300, 'merchant_name', '全家便利商店', 'seller_ban', '12345678'),
+    jsonb_build_object('invoice_no', 'CD00000001', 'entry_date', current_date, 'amount', 80, 'merchant_name', '台北全家', 'seller_ban', '12345678',
+                       'items', jsonb_build_array(jsonb_build_object('name', '咖啡', 'amount', 80))),
+    jsonb_build_object('invoice_no', 'CD00000002', 'entry_date', current_date, 'amount', 50, 'merchant_name', '沒見過的店', 'seller_ban', '87654321'),
+    jsonb_build_object('invoice_no', 'CD00000001', 'entry_date', current_date, 'amount', 999, 'merchant_name', '重複', 'seller_ban', null)
+  )) r;
+  if coalesce(cardinality(added), 0) <> 2 then raise exception 'FAIL 應只放進 2 張新發票，實際 %', coalesce(cardinality(added), 0); end if;
+  select count(*) into n from public.inbox_items
+   where ledger_id = l1 and invoice_no = 'CD00000001' and amount = 80 and source = 'invoice_csv' and status = 'pending'
+     and category_id = traffic and from_account_id = bank and jsonb_array_length(items) = 1;
+  if n <> 1 then raise exception 'FAIL 同一批重複只取第一張、照規則預選類別與帳戶'; end if;
+  select count(*) into n from public.inbox_items where ledger_id = l1 and invoice_no = 'CD00000002' and category_id is null and from_account_id is null;
+  if n <> 1 then raise exception 'FAIL 沒見過的店不該有預選'; end if;
+  begin
+    perform public.add_inbox_invoices(l1, 'invoice_csv', jsonb_build_array(
+      jsonb_build_object('invoice_no', 'CD00000003', 'entry_date', current_date, 'amount', 10),
+      jsonb_build_object('invoice_no', 'X1', 'entry_date', current_date, 'amount', 10)));
+    raise exception 'FAIL 有一張格式錯誤卻沒被擋';
+  exception when check_violation then null;
+  end;
+  select count(*) into n from public.inbox_items where ledger_id = l1 and invoice_no = 'CD00000003';
+  if n <> 0 then raise exception 'FAIL 不是全有或全無：格式錯誤的那批有寫進去'; end if;
+  begin
+    perform public.add_inbox_invoices(l1, 'recurring', '[]'::jsonb);
+    raise exception 'FAIL 來源不正確卻沒被擋';
+  exception when invalid_parameter_value then null;
+  end;
+  checked := checked + 5;
+
+  -- ---------------------------------------------------------------------------
+  -- 8. net_worth_at 與資產負債表一致
+  -- ---------------------------------------------------------------------------
+  for nw in select * from public.net_worth_at(l1, array[current_date, date '2026-11-18', date '2000-01-01', current_date]) loop
+    select coalesce(sum(case when type = 'asset' then balance when type = 'liability' then -balance else 0 end), 0) into amt
+      from public.report_balance_sheet(l1, nw.as_of);
+    if nw.net_worth <> amt then raise exception 'FAIL % 的淨資產 % ≠ 資產負債表 %', nw.as_of, nw.net_worth, amt; end if;
+    checked := checked + 1;
+  end loop;
+  select count(*) into n from public.net_worth_at(l1, array[current_date, current_date]);
+  if n <> 1 then raise exception 'FAIL 重複的日期只回一列'; end if;
+  checked := checked + 1;
 
   -- ---------------------------------------------------------------------------
   -- 6. 去重與欄位檢查

@@ -150,3 +150,14 @@ Migration `20261120090000_milestone_8_db_limits.sql`。套用前在正式資料�
 - **型別與 schema 快照**：`scripts/gen-db-artifacts.sh` 產生 `database.types.ts` 與 `supabase/schema.sql`；`rls` job 每次重新產生並比對，忘了更新就失敗。
 - **固定支出偶發失敗的原因**：打開今天這一頁時，同時抓待確認清單、又呼叫 `generate_recurring_items`。產生後用 `invalidateQueries` 刷新，但 TanStack Query 對第一次還沒抓完的查詢不會重抓，而是沿用進行中的那一次；若那一次在產生之前就讀完，提醒就不會出現。改用 `refetchFresh`（先取消再重抓），單元測試重現了這個情況，拿掉修正就會失敗。
 - **還沒做**：在 GitHub 設定「必須通過 CI 才能合併」的分支保護，這是 repo 設定，要由使用者決定。
+
+### PR D 效能整理（2026-12-05 實作）
+
+- **伺服器端預載帳本與個人資料**：`src/lib/auth/session.ts` 的 `getSession()` 一次抓登入者、個人資料、帳本（React `cache`，同一次請求只查一次），`SessionHydration` 把結果交給 TanStack Query。`(app)`、`(book)` 外框的守門改用它，頁面、頂欄的帳本名稱與使用者選單、記帳面板都在預載之後才掛上，不會在資料送到前搶先自己查。
+  - 記帳面板改由 `<EntrySheetHost />` 畫，放在守門裡；`EntrySheetProvider` 只負責狀態。
+  - 頂欄是靜態外殼，帳本名稱與使用者選單由外框傳進去（`session-widgets.tsx`），各包一層 Suspense。
+  - 預載失敗（帳本查詢出錯）時不帶給瀏覽器，頁面照舊自己查並顯示錯誤。
+- **`net_worth_at(p_ledger, p_dates date[])`**：一次算多個日期的淨資產（最多 31 個）。今天這一頁原本為了上週、昨天、今天各算一次資產負債表，改成一次。
+- **`add_inbox_invoices(p_ledger, p_source, p_invoices jsonb)`**：去重（已在帳本裡的、同一批重複的）、分類建議、寫入在同一個交易裡完成，回傳新增的項目。掃描與匯入共用；匯入變成全有或全無，一次最多 2000 張。
+- **測試**：`inbox.sql` 驗證去重、分類建議、全有或全無、來源檢查，以及 `net_worth_at` 跟資產負債表一致；`rls.sql` 驗證別人的帳本查不到也寫不進、數量上限、anon 不能呼叫。
+- **請求數**：`e2e/08-requests.spec.ts` 記錄打開今天這一頁時對 Supabase 的請求數（排在登出測試之前）。

@@ -26,6 +26,7 @@ export const keys = {
     cashflow: (ledgerId: string, from: string, to: string) => ["reports", ledgerId, "cashflow", from, to] as const,
     monthly: (ledgerId: string, from: string, to: string) => ["reports", ledgerId, "monthly", from, to] as const,
     netWorth: (ledgerId: string, from: string, to: string) => ["reports", ledgerId, "net-worth", from, to] as const,
+    netWorthAt: (ledgerId: string, dates: readonly string[]) => ["reports", ledgerId, "net-worth-at", ...dates] as const,
     daily: (ledgerId: string, from: string, to: string) => ["reports", ledgerId, "daily", from, to] as const,
     categoryStats: (ledgerId: string, asOf: string) => ["reports", ledgerId, "category-stats", asOf] as const,
     goals: (ledgerId: string, asOf: string) => ["reports", ledgerId, "goals", asOf] as const,

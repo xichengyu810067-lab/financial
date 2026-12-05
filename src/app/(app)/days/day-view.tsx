@@ -19,8 +19,8 @@ import { dayLabel, monthRange } from "@/lib/ledger/entries";
 import { formatTWD, todayISO } from "@/lib/ledger/format";
 import { addDays, dayOfYear, daysInYear, weekdayShort } from "@/lib/ledger/period";
 import { useAccounts, useLedger, useProfile } from "@/lib/ledger/queries";
-import { buildBalanceSheet, round2 } from "@/lib/ledger/report-model";
-import { useBalanceSheet, useEntriesInRange } from "@/lib/ledger/reports";
+import { round2 } from "@/lib/ledger/report-model";
+import { useEntriesInRange, useNetWorthAt } from "@/lib/ledger/reports";
 import { AlertsCard } from "./alerts-card";
 import { BudgetCard } from "./budget-card";
 import { DayCalendar } from "./day-calendar";
@@ -61,9 +61,7 @@ export function DayView({ date: dateParam }: DayViewProps) {
   const weekQuery = useDailySummary(ledgerId, lastWeek, date);
   const monthQuery = useDailySummary(ledgerId, monthStart, monthEnd);
   const statsQuery = useCategoryStats(ledgerId, date);
-  const netNow = useBalanceSheet(ledgerId, date);
-  const netYesterday = useBalanceSheet(ledgerId, yesterday);
-  const netLastWeek = useBalanceSheet(ledgerId, lastWeek);
+  const netWorthQuery = useNetWorthAt(ledgerId, [lastWeek, yesterday, date]);
 
   if (date > today) {
     return (
@@ -77,7 +75,7 @@ export function DayView({ date: dateParam }: DayViewProps) {
     );
   }
 
-  throwIfFailed(ledgerQuery, profileQuery, accountsQuery, entriesQuery, weekQuery, monthQuery, statsQuery, netNow, netYesterday, netLastWeek);
+  throwIfFailed(ledgerQuery, profileQuery, accountsQuery, entriesQuery, weekQuery, monthQuery, statsQuery, netWorthQuery);
   if (
     !ledger ||
     !profile ||
@@ -86,9 +84,7 @@ export function DayView({ date: dateParam }: DayViewProps) {
     !weekQuery.data ||
     !monthQuery.data ||
     !statsQuery.data ||
-    !netNow.data ||
-    !netYesterday.data ||
-    !netLastWeek.data
+    !netWorthQuery.data
   ) {
     return (
       <div className="grid gap-4">
@@ -111,10 +107,10 @@ export function DayView({ date: dateParam }: DayViewProps) {
   const prevDay = summaryOf(yesterday);
   const prevWeek = summaryOf(lastWeek);
   const netOf = (s: DailySummaryRow) => round2(s.income - s.expense);
-  const netWorthOf = (rows: NonNullable<typeof netNow.data>) => buildBalanceSheet(rows, rows).netWorth.end;
-  const netWorth = netWorthOf(netNow.data);
-  const netWorthYesterday = netWorthOf(netYesterday.data);
-  const netWorthLastWeek = netWorthOf(netLastWeek.data);
+  const netWorthOf = (d: string) => netWorthQuery.data.get(d) ?? 0;
+  const netWorth = netWorthOf(date);
+  const netWorthYesterday = netWorthOf(yesterday);
+  const netWorthLastWeek = netWorthOf(lastWeek);
   const weekAgainst = `上${weekdayShort(date)}`;
 
   const entries = entriesQuery.data;

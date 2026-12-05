@@ -2,9 +2,10 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createClient } from "@/lib/supabase/client";
-import type { Json, TablesInsert } from "@/lib/supabase/database.types";
-import { unwrapRows } from "./db";
+import type { Json } from "@/lib/supabase/database.types";
+import { unwrapRows, withNumericAmount } from "./db";
 import { invalidateAfter } from "./invalidate";
+import type { InboxItem } from "./inbox-model";
 import type { CsvInvoice } from "./invoice-csv";
 
 const CHUNK = 100;
@@ -26,53 +27,48 @@ export async function existingInvoiceNos(ledgerId: string, invoiceNos: string[])
   return found;
 }
 
+/** 一次最多放進幾張（資料庫 add_inbox_invoices 的上限） */
+export const MAX_INVOICES_PER_IMPORT = 2000;
+
+export interface InvoiceForInbox {
+  invoiceNo: string;
+  date: string;
+  amount: number;
+  merchantName: string | null;
+  sellerBan: string | null;
+  items: unknown[];
+}
+
 /**
- * 把載具明細檔的發票放進待確認匣：每家店（統編或店名）查一次分類建議，
- * 分批寫入，同一張發票已經在的略過（資料庫 unique 也會擋）。
+ * 發票放進待確認匣：一次 RPC 做完去重、分類建議（自訂規則優先，其次店家記憶）與寫入，全有或全無。
+ * 回傳新放進去的項目；已經在待確認匣（含已確認、已略過）或同一批重複的不會出現在結果裡。
  */
+export async function addInvoicesToInbox(ledgerId: string, source: "invoice_qr" | "invoice_csv", invoices: InvoiceForInbox[]): Promise<InboxItem[]> {
+  const payload = invoices.map((i) => ({
+    invoice_no: i.invoiceNo,
+    entry_date: i.date,
+    amount: i.amount,
+    merchant_name: i.merchantName,
+    seller_ban: i.sellerBan,
+    items: i.items,
+  }));
+  const rows = unwrapRows(
+    await createClient().rpc("add_inbox_invoices", { p_ledger: ledgerId, p_source: source, p_invoices: payload as unknown as Json }),
+  );
+  return rows.map(withNumericAmount);
+}
+
+/** 把載具明細檔的發票放進待確認匣（全有或全無） */
 export function useImportInvoices() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ ledgerId, invoices }: { ledgerId: string; invoices: CsvInvoice[] }) => {
-      const supabase = createClient();
-      const existing = await existingInvoiceNos(ledgerId, invoices.map((i) => i.invoiceNo));
-      const fresh = invoices.filter((i) => !existing.has(i.invoiceNo));
-
-      const merchantKey = (i: CsvInvoice) => i.sellerBan ?? i.merchantName ?? "";
-      const suggestions = new Map<string, { category_id: string | null; account_id: string | null }>();
-      for (const invoice of fresh) {
-        const key = merchantKey(invoice);
-        if (!key || suggestions.has(key)) continue;
-        const { data } = await supabase
-          .rpc("suggest_category", { p_ledger: ledgerId, p_merchant: invoice.merchantName ?? "", p_seller_ban: invoice.sellerBan ?? "" })
-          .maybeSingle();
-        suggestions.set(key, { category_id: data?.category_id ?? null, account_id: data?.account_id ?? null });
-      }
-
-      let added = 0;
-      for (const part of chunks(fresh)) {
-        const rows: TablesInsert<"inbox_items">[] = part.map((invoice) => {
-          const suggestion = suggestions.get(merchantKey(invoice));
-          return {
-            ledger_id: ledgerId,
-            source: "invoice_csv",
-            kind: "expense",
-            entry_date: invoice.date,
-            amount: invoice.total,
-            merchant_name: invoice.merchantName,
-            seller_ban: invoice.sellerBan,
-            invoice_no: invoice.invoiceNo,
-            items: invoice.items as unknown as NonNullable<Json>,
-            category_id: suggestion?.category_id ?? null,
-            from_account_id: suggestion?.account_id ?? null,
-          };
-        });
-        const inserted = unwrapRows(
-          await supabase.from("inbox_items").upsert(rows, { onConflict: "ledger_id,invoice_no", ignoreDuplicates: true }).select("id"),
-        );
-        added += inserted.length;
-      }
-      return { added, duplicates: invoices.length - added };
+      const added = await addInvoicesToInbox(
+        ledgerId,
+        "invoice_csv",
+        invoices.map((i) => ({ invoiceNo: i.invoiceNo, date: i.date, amount: i.total, merchantName: i.merchantName, sellerBan: i.sellerBan, items: i.items })),
+      );
+      return { added: added.length, duplicates: invoices.length - added.length };
     },
     onSuccess: (_r, { ledgerId }) => invalidateAfter(queryClient, "inboxItem", ledgerId),
   });

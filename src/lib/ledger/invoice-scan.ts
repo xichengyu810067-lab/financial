@@ -2,8 +2,8 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createClient } from "@/lib/supabase/client";
-import type { Json } from "@/lib/supabase/database.types";
 import { invalidateAfter } from "./invalidate";
+import { addInvoicesToInbox } from "./invoice-import";
 import type { InboxItem } from "./inbox-model";
 import type { ParsedInvoice } from "./invoice-qr";
 
@@ -37,37 +37,18 @@ export function useAddScannedInvoice() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ ledgerId, invoice }: { ledgerId: string; invoice: ParsedInvoice }): Promise<InboxItem> => {
+      // 先看是不是記過了，免得為重複的發票去查店名
       const supabase = createClient();
       const existing = await supabase.from("inbox_items").select("id").eq("ledger_id", ledgerId).eq("invoice_no", invoice.invoiceNo).maybeSingle();
       if (existing.data) throw new DuplicateInvoiceError(invoice.invoiceNo);
 
       const name = await merchantName(ledgerId, invoice.sellerBan);
-      const { data: suggestion } = await supabase
-        .rpc("suggest_category", { p_ledger: ledgerId, p_merchant: name ?? "", p_seller_ban: invoice.sellerBan })
-        .maybeSingle();
-
-      const { data, error } = await supabase
-        .from("inbox_items")
-        .insert({
-          ledger_id: ledgerId,
-          source: "invoice_qr",
-          kind: "expense",
-          entry_date: invoice.date,
-          amount: invoice.totalAmount,
-          merchant_name: name,
-          seller_ban: invoice.sellerBan,
-          invoice_no: invoice.invoiceNo,
-          items: invoice.items as unknown as NonNullable<Json>,
-          category_id: suggestion?.category_id ?? null,
-          from_account_id: suggestion?.account_id ?? null,
-        })
-        .select("*")
-        .single();
-      if (error) {
-        if (error.code === "23505") throw new DuplicateInvoiceError(invoice.invoiceNo);
-        throw new Error(error.message);
-      }
-      return { ...data, amount: Number(data.amount) };
+      const [item] = await addInvoicesToInbox(ledgerId, "invoice_qr", [
+        { invoiceNo: invoice.invoiceNo, date: invoice.date, amount: invoice.totalAmount, merchantName: name, sellerBan: invoice.sellerBan, items: invoice.items },
+      ]);
+      // 查店名的同時被另一個分頁放進去了
+      if (!item) throw new DuplicateInvoiceError(invoice.invoiceNo);
+      return item;
     },
     onSuccess: (_item, { ledgerId }) => invalidateAfter(queryClient, "inboxItem", ledgerId),
   });
