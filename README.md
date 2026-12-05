@@ -126,7 +126,7 @@ npm run e2e                       # 自動啟動 next dev，跑完看 playwright
 
 - **每個 PR 在 CI 跑**：`e2e` job 用 `supabase start` 起本機 Supabase，帳號與資料由 `supabase/seed.sql` 建立，不連正式資料庫，也不打經濟部 API（店名用固定答案）
 - 本機要跑需要 Docker 與 Supabase CLI：`supabase start` 後，把 `NEXT_PUBLIC_*` 指到本機，`DEV_TEST_EMAIL`／`DEV_TEST_PASSWORD` 用 `seed.sql` 的帳號
-- 預設拒絕連遠端資料庫；確定要連才加 `E2E_ALLOW_REMOTE=1`，帳號信箱網域仍必須是 `.test`
+- 只能連本機 Supabase，連遠端資料庫會直接拒絕；帳號信箱網域必須是 `.test`
 - 測試建立的交易、目標、存入、固定支出、分類規則都以 `[E2E]` 開頭，測試發票用 `ZZ` 字軌；開始前先清一次殘留，跑完自動刪除，並還原每月總支出上限、刪掉這次新增的預算
 - 不測註冊（會真的寄信）、Google 登入（要真的 Google 帳號）、還原（會覆蓋測試帳本；由單元測試與 `restore.sql` 涵蓋）
 

@@ -145,7 +145,7 @@ Migration `20261120090000_milestone_8_db_limits.sql`。套用前在正式資料�
 ### PR E E2E 移到 CI（2026-12-04 實作、已合併 #24）
 
 - **CI 的 `e2e` job**：`supabase start`（只留資料庫、Auth、REST）→ `supabase/seed.sql` 建一位測試使用者，以本人身分呼叫 `complete_onboarding`、`save_entry` → `next dev` 跑全套 Playwright。不重試，偶發失敗要看得到；失敗時上傳報告與 trace。
-- **不碰正式資料庫**：`e2e/support.ts` 預設拒絕遠端網址，要明確設 `E2E_ALLOW_REMOTE=1` 才放行（決定事項 4 未定，先保留這個開關）。
+- **不碰正式資料庫**：`e2e/support.ts` 預設拒絕遠端網址，要明確設 `E2E_ALLOW_REMOTE=1` 才放行（2026-12-06 決定拿掉，見 PR F）。
 - **不依賴外部服務**：`/api/merchants` 在瀏覽器端攔截、回固定店名。代價是 E2E 不再驗證經濟部 API 的實際回應。
 - **型別與 schema 快照**：`scripts/gen-db-artifacts.sh` 產生 `database.types.ts` 與 `supabase/schema.sql`；`rls` job 每次重新產生並比對，忘了更新就失敗。
 - **固定支出偶發失敗的原因**：打開今天這一頁時，同時抓待確認清單、又呼叫 `generate_recurring_items`。產生後用 `invalidateQueries` 刷新，但 TanStack Query 對第一次還沒抓完的查詢不會重抓，而是沿用進行中的那一次；若那一次在產生之前就讀完，提醒就不會出現。改用 `refetchFresh`（先取消再重抓），單元測試重現了這個情況，拿掉修正就會失敗。
@@ -161,3 +161,15 @@ Migration `20261120090000_milestone_8_db_limits.sql`。套用前在正式資料�
 - **`add_inbox_invoices(p_ledger, p_source, p_invoices jsonb)`**：去重（已在帳本裡的、同一批重複的）、分類建議、寫入在同一個交易裡完成，回傳新增的項目。掃描與匯入共用；匯入變成全有或全無，一次最多 2000 張。
 - **測試**：`inbox.sql` 驗證去重、分類建議、全有或全無、來源檢查，以及 `net_worth_at` 跟資產負債表一致；`rls.sql` 驗證別人的帳本查不到也寫不進、數量上限、anon 不能呼叫。
 - **請求數**：`e2e/08-requests.spec.ts` 記錄打開今天這一頁時對 Supabase 的請求數（排在登出測試之前）。CI 實測從 16 個降到 11 個：瀏覽器不再查登入者、個人資料、帳本（-3），資產負債表 3 次改成 `net_worth_at` 1 次（-2）。
+
+### PR F Auth 設定與 CAPTCHA（2026-12-06 實作）
+
+2026-12-06 使用者決定：分支保護開（連管理者也擋）、改密碼要重新驗證、最短密碼 8 碼、註冊登入加 Cloudflare Turnstile、拿掉 `E2E_ALLOW_REMOTE`。
+
+- **人機驗證**：`Captcha` 元件放在登入、註冊、重寄確認信、忘記密碼四個表單；token 經 Server Action 傳給 Supabase。沒設 `NEXT_PUBLIC_TURNSTILE_SITE_KEY` 時不顯示。CSP 只在有 site key 時放行 `challenges.cloudflare.com`。用 Cloudflare 測試金鑰在本機確認過：元件會出現、拿得到 token、送出後會換新 token。
+- **錯誤訊息**：`captcha_failed`、`reauthentication_needed` 翻成中文（`errors.test.ts`）。
+- **本機設定**：`config.toml` 最短密碼 8、`secure_password_change = true`。
+- **E2E**：只能連本機 Supabase，拿掉 `E2E_ALLOW_REMOTE` 開關。
+- **後台設定與上線順序**：見 [setup-captcha.md](setup-captcha.md)。
+- **分支保護**：這個 PR 合併後開；之後文件更新也要走 PR。
+- **密碼外洩檢查**：Pro 方案才有，不開。
