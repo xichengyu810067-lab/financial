@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { CAPTCHA_LOAD_FAILED, captchaErrorMessage } from "./captcha-messages";
 
 /**
  * Cloudflare Turnstile 人機驗證（註冊、登入、忘記密碼、重寄確認信）。
@@ -51,7 +52,8 @@ export function Captcha({ resetKey }: { resetKey?: unknown }) {
   const box = useRef<HTMLDivElement>(null);
   const widgetId = useRef<string | null>(null);
   const [token, setToken] = useState("");
-  const [failed, setFailed] = useState(false);
+  // 失敗時要給使用者看的話；null 表示沒事
+  const [problem, setProblem] = useState<string | null>(null);
 
   useEffect(() => {
     if (!captchaEnabled) return;
@@ -66,17 +68,17 @@ export function Captcha({ resetKey }: { resetKey?: unknown }) {
           size: "flexible",
           callback: (value: string) => {
             setToken(value);
-            setFailed(false);
+            setProblem(null);
           },
           "expired-callback": () => setToken(""),
-          "error-callback": () => {
+          "error-callback": (code?: string) => {
             setToken("");
-            setFailed(true);
+            setProblem(captchaErrorMessage(code));
           },
         });
       },
       () => {
-        if (!cancelled) setFailed(true);
+        if (!cancelled) setProblem(CAPTCHA_LOAD_FAILED);
       },
     );
     return () => {
@@ -102,7 +104,11 @@ export function Captcha({ resetKey }: { resetKey?: unknown }) {
     <div className="grid gap-1">
       <div ref={box} className="min-h-[65px]" />
       <input type="hidden" name="captchaToken" value={token} />
-      {failed && <p className="text-sm text-destructive">人機驗證沒有載入成功，請重新整理頁面再試一次。</p>}
+      {problem && (
+        <p role="alert" className="text-sm text-destructive">
+          {problem}
+        </p>
+      )}
     </div>
   );
 }

@@ -173,3 +173,5 @@ Migration `20261120090000_milestone_8_db_limits.sql`。套用前在正式資料�
 - **後台設定與上線順序**：見 [setup-captcha.md](setup-captcha.md)。
 - **分支保護**：2026-12-06 已開。main 必須通過 `check`、`rls`、`e2e`，管理者也擋、禁止強制推送與刪除；之後文件更新也要走 PR。
 - **密碼外洩檢查**：Pro 方案才有，不開。
+- **上線（2026-12-06）**：Turnstile widget `financial`（網域 `financial-xicheng.vercel.app`、`vercel.app`）、Vercel 設好 site key 並重新部署、Supabase 開 CAPTCHA；直接呼叫登入 API 不帶 token 會被拒（`captcha_failed`）。Claude App 內建瀏覽器會被判成自動化（600010）過不了，一般 Chrome 會自動通過。
+- **失敗訊息分三種**（`captcha-messages.ts`）：沒載入、沒通過（建議換瀏覽器）、設定錯（請告訴管理員）。
