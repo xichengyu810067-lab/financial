@@ -60,11 +60,14 @@ export async function POST(request: NextRequest) {
     return fail(415, "只能讀 JPEG、PNG 或 WebP 圖片");
   }
   const today = resolveToday(form.get("today"));
+  // 前端每張截圖各送一次：position 是這張在使用者那一批裡的位置（0 起算），只影響回傳的編號與假結果
+  const rawPosition = Number(form.get("position") ?? 0);
+  const position = Number.isInteger(rawPosition) && rawPosition >= 0 && rawPosition < AI_READ_LIMITS.maxImages ? rawPosition : 0;
 
   const fake = fakeModeEnabled();
   const results: ReadImageResult[] = await Promise.all(
-    files.map(async (file, image) => {
-      if (fake) return { output: fakeReadOutput(image), problem: null, model: "fake", inputTokens: 0, outputTokens: 0 };
+    files.map(async (file, i) => {
+      if (fake) return { output: fakeReadOutput(position + i), problem: null, model: "fake", inputTokens: 0, outputTokens: 0 };
       const buffer = Buffer.from(await file.arrayBuffer());
       return readImageWithClaude(buffer, file.type as ReadImageMediaType);
     }),

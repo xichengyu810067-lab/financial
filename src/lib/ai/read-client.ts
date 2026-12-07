@@ -33,6 +33,7 @@ export async function readOneScreenshot(blob: Blob, index: number, signal?: Abor
   const form = new FormData();
   form.append("images", blob, `screenshot-${index + 1}.jpg`);
   form.append("today", localToday());
+  form.append("position", String(index));
   let res: Response;
   try {
     res = await fetch("/api/ai/read", { method: "POST", body: form, signal });
