@@ -6,6 +6,8 @@
 -- 也不能把自己的資料掛到別人的科目上。全部通過時以 `ALL_OK` 例外結束，整個區塊回滾，
 -- 不會留下任何資料；任何一項失敗就丟出以 FAIL 開頭的訊息。
 --
+-- 里程碑 9 加上：ai_reads 只能讀寫自己的、不能改刪；AI 讀取的兩個 RPC 碰不到別人的帳本。
+--
 -- 里程碑 8 加上：
 --   * 目錄檢查：public 的表都開 RLS 且有 policy、檢視是 security_invoker、函式都固定 search_path、
 --     anon 沒有任何表或函式權限（keepalive() 除外）、觸發器與 SECURITY DEFINER 函式不能被登入者直接呼叫。
@@ -130,6 +132,12 @@ begin
   insert into public.merchants (ledger_id, merchant_key, name, last_category_id) values (l1, '全家', '全家', food1);
   insert into public.inbox_items (ledger_id, source, entry_date, amount, merchant_name, invoice_no)
   values (l1, 'invoice_qr', current_date, 85, '全家', 'AB12345678') returning id into i1;
+  -- 里程碑 9：AI 讀取用量紀錄（建立時間一律是現在，不能偽造）
+  insert into public.ai_reads (images, input_tokens, output_tokens, model, ok, created_at)
+  values (1, 4000, 1500, 'claude-opus-5-5', true, now() - interval '400 days');
+  select count(*) into n from public.ai_reads where user_id = u1 and created_at > now() - interval '1 minute';
+  if n <> 1 then raise exception 'FAIL ai_reads 的使用者或建立時間可以偽造'; end if;
+  checked := checked + 1;
 
   -- 本人看得到自己的每一張表
   foreach t in array tables loop
@@ -198,6 +206,36 @@ begin
     raise exception 'FAIL 他人可以把發票放進別人的待確認匣';
   exception when insufficient_privilege then null;
   end;
+  begin
+    perform public.add_inbox_ai_items(l1, jsonb_build_array(
+      jsonb_build_object('entry_date', current_date, 'amount', 1)));
+    raise exception 'FAIL 他人可以把 AI 讀取結果放進別人的待確認匣';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.find_possible_duplicates(l1, jsonb_build_array(
+      jsonb_build_object('entry_date', current_date, 'amount', 85)));
+    raise exception 'FAIL 他人可以查別人帳本的重複';
+  exception when insufficient_privilege then null;
+  end;
+  select count(*) into n from public.ai_reads where user_id = u1;
+  if n <> 0 then raise exception 'FAIL 他人讀得到 ai_reads'; end if;
+  begin
+    insert into public.ai_reads (user_id, images, model, ok) values (u1, 1, 'x', true);
+    raise exception 'FAIL 他人可以替別人寫 ai_reads';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    update public.ai_reads set input_tokens = 0;
+    raise exception 'FAIL ai_reads 可以修改';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    delete from public.ai_reads;
+    raise exception 'FAIL ai_reads 可以刪除';
+  exception when insufficient_privilege then null;
+  end;
+  checked := checked + 6;
   checked := checked + 2;
   select count(*) into n from public.suggest_category(l1, '全家', null);
   if n <> 0 then raise exception 'FAIL 他人拿得到分類建議'; end if;
@@ -378,7 +416,7 @@ begin
   if public.keepalive() is distinct from 1 then raise exception 'FAIL anon 不能呼叫 keepalive()'; end if;
   checked := checked + 1;
 
-  foreach t in array tables || array['profiles', 'account_balances'] loop
+  foreach t in array tables || array['profiles', 'account_balances', 'ai_reads'] loop
     begin
       execute format('select count(*) from public.%I', t) into n;
       if n <> 0 then raise exception 'FAIL anon 讀得到 %（% 列）', t, n; end if;
@@ -388,7 +426,7 @@ begin
   end loop;
 
   -- anon 寫入：里程碑 8 收回權限後一律 permission denied
-  foreach t in array tables || array['profiles'] loop
+  foreach t in array tables || array['profiles', 'ai_reads'] loop
     foreach stmt in array array[
       format('insert into public.%I default values', t),
       format('update public.%I set id = id', t),
@@ -412,6 +450,8 @@ begin
     format('select public.net_worth_by_month(%L, current_date - 30, current_date)', l1),
     format('select public.net_worth_at(%L, array[current_date])', l1),
     format('select public.add_inbox_invoices(%L, %L, %L::jsonb)', l1, 'invoice_qr', '[]'),
+    format('select public.add_inbox_ai_items(%L, %L::jsonb)', l1, '[]'),
+    format('select public.find_possible_duplicates(%L, %L::jsonb)', l1, '[]'),
     format('select public.category_spending_stats(%L, current_date)', l1),
     format('select public.goal_progress(%L, current_date)', l1),
     format('select public.save_entry(%L::jsonb, %L::jsonb)', json_build_object('ledger_id', l1), '[]'),

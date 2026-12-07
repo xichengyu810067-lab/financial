@@ -67,6 +67,9 @@ npm run dev                  # http://localhost:3000
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase 專案 URL（Dashboard → Project Settings → API） |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | publishable key，本來就會送到瀏覽器；**service role key 絕不放進專案** |
 | `DEV_TEST_EMAIL`／`DEV_TEST_PASSWORD` | （選填）本機與 E2E 用的專用測試帳號，信箱網域必須是 `.test` |
+| `ANTHROPIC_API_KEY` | （選填）截圖 AI 讀取用的 Claude API 金鑰，只放伺服器；正式站設在 Vercel（Sensitive） |
+| `AI_READ_ALLOWED_USER_IDS` | （選填）可以用截圖 AI 讀取的帳號（Supabase 使用者 id，逗號分隔）；沒設定時沒有人能用 |
+| `AI_READ_FAKE` | （選填）設成 `1` 時截圖讀取回固定的假結果、不呼叫 API（測試用，正式站不生效） |
 
 ## Supabase 設定
 
