@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 // 里程碑 8 PR D：今天這一頁對 Supabase 發幾個請求（打開時、資料都出來之後）
-// 要排在 09-auth 前面：那邊登出會讓共用的登入狀態失效
+// 要排在 99-auth 前面：那邊登出會讓共用的登入狀態失效
 test("今天這一頁的 Supabase 請求數", async ({ page }, testInfo) => {
   const supabase = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).origin;
   const requests: string[] = [];

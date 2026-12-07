@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { testAccount } from "./support";
 
-// 放最後跑：登出會讓這個帳號的 refresh token 失效
+// 放最後跑（檔名 99- 開頭，新的測試檔編號都要比它小）：登出會讓這個帳號的 refresh token 失效
 test.use({ storageState: { cookies: [], origins: [] } });
 
 test("登入 → 使用者選單 → 登出", async ({ page }) => {
