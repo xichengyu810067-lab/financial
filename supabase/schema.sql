@@ -93,12 +93,69 @@ CREATE TABLE IF NOT EXISTS "public"."inbox_items" (
     CONSTRAINT "inbox_items_memo_check" CHECK ((("memo" IS NULL) OR ("char_length"("memo") <= 100))),
     CONSTRAINT "inbox_items_merchant_name_length" CHECK ((("merchant_name" IS NULL) OR ("char_length"("merchant_name") <= 200))),
     CONSTRAINT "inbox_items_seller_ban_check" CHECK ((("seller_ban" IS NULL) OR ("seller_ban" ~ '^[0-9]{8}$'::"text"))),
-    CONSTRAINT "inbox_items_source_check" CHECK (("source" = ANY (ARRAY['recurring'::"text", 'invoice_qr'::"text", 'invoice_csv'::"text"]))),
+    CONSTRAINT "inbox_items_source_check" CHECK (("source" = ANY (ARRAY['recurring'::"text", 'invoice_qr'::"text", 'invoice_csv'::"text", 'screenshot_ai'::"text"]))),
     CONSTRAINT "inbox_items_status_check" CHECK (("status" = ANY (ARRAY['pending'::"text", 'confirmed'::"text", 'dismissed'::"text"])))
 );
 
 
 ALTER TABLE "public"."inbox_items" OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."add_inbox_ai_items"("p_ledger" "uuid", "p_items" "jsonb") RETURNS SETOF "public"."inbox_items"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  if p_items is null or jsonb_typeof(p_items) <> 'array' then
+    raise exception '資料格式不正確' using errcode = '22023';
+  end if;
+  if jsonb_array_length(p_items) = 0 then
+    return;
+  end if;
+  if jsonb_array_length(p_items) > 200 then
+    raise exception '一次最多放進 200 筆' using errcode = '22023';
+  end if;
+  if not public.is_ledger_owner(p_ledger) then
+    raise exception '找不到這本帳本' using errcode = '42501';
+  end if;
+
+  -- 有發票號碼的：同一批重複只取第一筆，已經在待確認匣（含已確認、已略過）的由 unique 略過。
+  -- 沒有號碼的：照使用者勾選的全部寫入（可能重複已經在勾選頁提醒過）。
+  -- 一筆不合格（日期、金額、號碼格式、店名或品項過長…）整批都不寫入。
+  return query
+  with incoming as (
+    select distinct on (coalesce(nullif(trim(x ->> 'invoice_no'), ''), t.ord::text))
+           nullif(trim(x ->> 'invoice_no'), '') as invoice_no,
+           (x ->> 'entry_date')::date as entry_date,
+           (x ->> 'amount')::numeric as amount,
+           nullif(trim(x ->> 'merchant_name'), '') as merchant_name,
+           nullif(trim(x ->> 'seller_ban'), '') as seller_ban,
+           coalesce(x -> 'items', '[]'::jsonb) as items,
+           t.ord
+      from jsonb_array_elements(p_items) with ordinality as t(x, ord)
+     order by coalesce(nullif(trim(x ->> 'invoice_no'), ''), t.ord::text), t.ord
+  ),
+  inserted as (
+    insert into public.inbox_items
+      (ledger_id, source, kind, entry_date, amount, merchant_name, seller_ban, invoice_no, items, category_id, from_account_id)
+    select p_ledger, 'screenshot_ai', 'expense', i.entry_date, i.amount, i.merchant_name, i.seller_ban, i.invoice_no, i.items,
+           s.category_id, s.account_id
+      from incoming i
+      left join lateral public.suggest_category(p_ledger, coalesce(i.merchant_name, ''), coalesce(i.seller_ban, '')) s on true
+     order by i.ord
+    on conflict (ledger_id, invoice_no) do nothing
+    returning *
+  )
+  select * from inserted;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."add_inbox_ai_items"("p_ledger" "uuid", "p_items" "jsonb") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."add_inbox_ai_items"("p_ledger" "uuid", "p_items" "jsonb") IS '截圖 AI 讀取的結果放進待確認匣：發票號碼可空；有號碼的去重；依規則或店家記憶預選類別與帳戶';
+
 
 
 CREATE OR REPLACE FUNCTION "public"."add_inbox_invoices"("p_ledger" "uuid", "p_source" "text", "p_invoices" "jsonb") RETURNS SETOF "public"."inbox_items"
@@ -595,6 +652,24 @@ $$;
 ALTER FUNCTION "public"."default_sort_order"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."enforce_ai_reads_cap"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  new.created_at := now();
+  if (select count(*) from public.ai_reads
+       where user_id = new.user_id and created_at >= now() - interval '1 day') >= 2000 then
+    raise exception '今天的讀取紀錄太多了' using errcode = '54000';
+  end if;
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."enforce_ai_reads_cap"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."enforce_ledger_row_cap"() RETURNS "trigger"
     LANGUAGE "plpgsql"
     SET "search_path" TO ''
@@ -620,6 +695,62 @@ $_$;
 
 
 ALTER FUNCTION "public"."enforce_ledger_row_cap"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."find_possible_duplicates"("p_ledger" "uuid", "p_items" "jsonb") RETURNS TABLE("idx" integer, "reason" "text")
+    LANGUAGE "plpgsql" STABLE
+    SET "search_path" TO ''
+    AS $$
+begin
+  if p_items is null or jsonb_typeof(p_items) <> 'array' then
+    raise exception '資料格式不正確' using errcode = '22023';
+  end if;
+  if jsonb_array_length(p_items) > 200 then
+    raise exception '一次最多檢查 200 筆' using errcode = '22023';
+  end if;
+  if not public.is_ledger_owner(p_ledger) then
+    raise exception '找不到這本帳本' using errcode = '42501';
+  end if;
+
+  -- idx 從 0 起算，對應 p_items 的位置。
+  -- in_inbox：發票號碼已經在待確認匣（任何狀態）或已記過的交易裡。
+  -- possible：沒有號碼相符，但同一天、同金額的待處理／已確認項目或支出交易已經存在。
+  return query
+  with incoming as (
+    select (t.ord - 1)::integer as idx,
+           nullif(trim(x ->> 'invoice_no'), '') as invoice_no,
+           (x ->> 'entry_date')::date as entry_date,
+           (x ->> 'amount')::numeric as amount
+      from jsonb_array_elements(p_items) with ordinality as t(x, ord)
+  )
+  select i.idx,
+         case
+           when i.invoice_no is not null and (
+                  exists (select 1 from public.inbox_items b where b.ledger_id = p_ledger and b.invoice_no = i.invoice_no)
+               or exists (select 1 from public.entries e where e.ledger_id = p_ledger and e.invoice_no = i.invoice_no))
+             then 'in_inbox'
+           else 'possible'
+         end
+    from incoming i
+   where (i.invoice_no is not null and (
+            exists (select 1 from public.inbox_items b where b.ledger_id = p_ledger and b.invoice_no = i.invoice_no)
+         or exists (select 1 from public.entries e where e.ledger_id = p_ledger and e.invoice_no = i.invoice_no)))
+      or exists (select 1 from public.inbox_items b
+                  where b.ledger_id = p_ledger and b.status in ('pending', 'confirmed') and b.kind = 'expense'
+                    and b.entry_date = i.entry_date and b.amount = i.amount)
+      or exists (select 1 from public.entries e
+                  where e.ledger_id = p_ledger and e.kind = 'expense'
+                    and e.entry_date = i.entry_date and e.amount = i.amount)
+   order by i.idx;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."find_possible_duplicates"("p_ledger" "uuid", "p_items" "jsonb") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."find_possible_duplicates"("p_ledger" "uuid", "p_items" "jsonb") IS '截圖 AI 讀取的勾選頁用：哪些項目已在待確認匣（發票號碼相同）或可能重複（同一天同金額）';
+
 
 
 CREATE OR REPLACE FUNCTION "public"."generate_recurring_items"("p_ledger" "uuid", "p_until" "date") RETURNS integer
@@ -1842,6 +1973,29 @@ COMMENT ON COLUMN "public"."accounts"."monthly_budget" IS '費用類別的每月
 
 
 
+CREATE TABLE IF NOT EXISTS "public"."ai_reads" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "user_id" "uuid" DEFAULT "auth"."uid"() NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "images" integer NOT NULL,
+    "input_tokens" integer DEFAULT 0 NOT NULL,
+    "output_tokens" integer DEFAULT 0 NOT NULL,
+    "model" "text" NOT NULL,
+    "ok" boolean NOT NULL,
+    CONSTRAINT "ai_reads_images_check" CHECK ((("images" >= 1) AND ("images" <= 5))),
+    CONSTRAINT "ai_reads_input_tokens_check" CHECK ((("input_tokens" >= 0) AND ("input_tokens" <= 10000000))),
+    CONSTRAINT "ai_reads_model_check" CHECK ((("char_length"("model") >= 1) AND ("char_length"("model") <= 100))),
+    CONSTRAINT "ai_reads_output_tokens_check" CHECK ((("output_tokens" >= 0) AND ("output_tokens" <= 10000000)))
+);
+
+
+ALTER TABLE "public"."ai_reads" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."ai_reads" IS '截圖 AI 讀取的用量紀錄（每次一筆）；不存截圖或讀出的文字';
+
+
+
 CREATE TABLE IF NOT EXISTS "public"."budgets" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "ledger_id" "uuid" NOT NULL,
@@ -2111,6 +2265,11 @@ ALTER TABLE ONLY "public"."accounts"
 
 
 
+ALTER TABLE ONLY "public"."ai_reads"
+    ADD CONSTRAINT "ai_reads_pkey" PRIMARY KEY ("id");
+
+
+
 ALTER TABLE ONLY "public"."budgets"
     ADD CONSTRAINT "budgets_ledger_id_category_id_month_key" UNIQUE ("ledger_id", "category_id", "month");
 
@@ -2203,6 +2362,10 @@ CREATE INDEX "accounts_parent_idx" ON "public"."accounts" USING "btree" ("parent
 
 
 
+CREATE INDEX "ai_reads_user_created_idx" ON "public"."ai_reads" USING "btree" ("user_id", "created_at");
+
+
+
 CREATE INDEX "category_rules_ledger_idx" ON "public"."category_rules" USING "btree" ("ledger_id", "sort_order");
 
 
@@ -2272,6 +2435,10 @@ CREATE OR REPLACE TRIGGER "accounts_guard_system" BEFORE INSERT OR DELETE OR UPD
 
 
 CREATE OR REPLACE TRIGGER "accounts_row_cap" AFTER INSERT ON "public"."accounts" REFERENCING NEW TABLE AS "inserted" FOR EACH STATEMENT EXECUTE FUNCTION "public"."enforce_ledger_row_cap"('300', '科目');
+
+
+
+CREATE OR REPLACE TRIGGER "ai_reads_cap" BEFORE INSERT ON "public"."ai_reads" FOR EACH ROW EXECUTE FUNCTION "public"."enforce_ai_reads_cap"();
 
 
 
@@ -2378,6 +2545,11 @@ ALTER TABLE ONLY "public"."accounts"
 
 ALTER TABLE ONLY "public"."accounts"
     ADD CONSTRAINT "accounts_parent_id_fkey" FOREIGN KEY ("parent_id") REFERENCES "public"."accounts"("id") ON DELETE RESTRICT;
+
+
+
+ALTER TABLE ONLY "public"."ai_reads"
+    ADD CONSTRAINT "ai_reads_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "auth"."users"("id") ON DELETE CASCADE;
 
 
 
@@ -2538,6 +2710,17 @@ CREATE POLICY "accounts: 帳本擁有者" ON "public"."accounts" TO "authenticat
 
 
 
+ALTER TABLE "public"."ai_reads" ENABLE ROW LEVEL SECURITY;
+
+
+CREATE POLICY "ai_reads: 新增自己的" ON "public"."ai_reads" FOR INSERT TO "authenticated" WITH CHECK (("user_id" = ( SELECT "auth"."uid"() AS "uid")));
+
+
+
+CREATE POLICY "ai_reads: 讀自己的" ON "public"."ai_reads" FOR SELECT TO "authenticated" USING (("user_id" = ( SELECT "auth"."uid"() AS "uid")));
+
+
+
 ALTER TABLE "public"."budgets" ENABLE ROW LEVEL SECURITY;
 
 
@@ -2641,6 +2824,12 @@ GRANT ALL ON TABLE "public"."inbox_items" TO "service_role";
 
 
 
+REVOKE ALL ON FUNCTION "public"."add_inbox_ai_items"("p_ledger" "uuid", "p_items" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."add_inbox_ai_items"("p_ledger" "uuid", "p_items" "jsonb") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."add_inbox_ai_items"("p_ledger" "uuid", "p_items" "jsonb") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."add_inbox_invoices"("p_ledger" "uuid", "p_source" "text", "p_invoices" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."add_inbox_invoices"("p_ledger" "uuid", "p_source" "text", "p_invoices" "jsonb") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."add_inbox_invoices"("p_ledger" "uuid", "p_source" "text", "p_invoices" "jsonb") TO "service_role";
@@ -2702,8 +2891,19 @@ GRANT ALL ON FUNCTION "public"."default_sort_order"() TO "service_role";
 
 
 
+REVOKE ALL ON FUNCTION "public"."enforce_ai_reads_cap"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."enforce_ai_reads_cap"() TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."enforce_ledger_row_cap"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."enforce_ledger_row_cap"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."find_possible_duplicates"("p_ledger" "uuid", "p_items" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."find_possible_duplicates"("p_ledger" "uuid", "p_items" "jsonb") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."find_possible_duplicates"("p_ledger" "uuid", "p_items" "jsonb") TO "service_role";
 
 
 
@@ -2903,6 +3103,11 @@ GRANT ALL ON TABLE "public"."account_balances" TO "service_role";
 
 GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE "public"."accounts" TO "authenticated";
 GRANT ALL ON TABLE "public"."accounts" TO "service_role";
+
+
+
+GRANT SELECT,INSERT,MAINTAIN ON TABLE "public"."ai_reads" TO "authenticated";
+GRANT ALL ON TABLE "public"."ai_reads" TO "service_role";
 
 
 

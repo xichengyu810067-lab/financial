@@ -50,6 +50,7 @@ isOneToOne: false
                     "created_at"?: string,"id"?: string,"images"?: number,"input_tokens"?: number,"model"?: string,"ok"?: boolean,"output_tokens"?: number,"user_id"?: string
                   }
                   Relationships: [
+                    
                   ]
                 },"budgets": {
                   Row: {
