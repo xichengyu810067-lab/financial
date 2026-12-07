@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { CalendarClock, FileUp, Inbox, ScanLine } from "lucide-react";
+import { CalendarClock, FileUp, Images, Inbox, ScanLine } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
 import { ImportInvoicesDialog } from "@/components/inbox/import-invoices-dialog";
@@ -23,7 +23,7 @@ import { useAccounts, useLedger } from "@/lib/ledger/queries";
 import type { Account } from "@/lib/ledger/types";
 
 /** 待確認匣：固定支出到期、掃描或匯入的發票先放這裡，確認後才入帳 */
-export function InboxView() {
+export function InboxView({ aiRead = false }: { aiRead?: boolean }) {
   const ledgerQuery = useLedger();
   const { data: ledger } = ledgerQuery;
   const ledgerId = ledger?.id;
@@ -104,13 +104,19 @@ export function InboxView() {
     <>
       <PageHeader
         title="待確認"
-        description="固定支出到期、掃描或匯入的發票都先放這裡，確認後才記進帳本。"
+        description={aiRead ? "固定支出到期、掃描或匯入的發票、讀截圖勾選的消費都先放這裡，確認後才記進帳本。" : "固定支出到期、掃描或匯入的發票都先放這裡，確認後才記進帳本。"}
         actions={
           <>
             <Link href="/scan" className={buttonVariants({ size: "sm" })}>
               <ScanLine className="size-4" aria-hidden />
               掃發票
             </Link>
+            {aiRead && (
+              <Link href="/inbox/read" className={buttonVariants({ variant: "outline", size: "sm" })}>
+                <Images className="size-4" aria-hidden />
+                讀截圖
+              </Link>
+            )}
             <Button size="sm" variant="outline" onClick={() => setImporting(true)}>
               <FileUp className="size-4" aria-hidden />
               匯入載具明細

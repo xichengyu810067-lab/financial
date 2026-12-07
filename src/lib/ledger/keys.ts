@@ -9,6 +9,8 @@
 export const keys = {
   profile: ["profile"] as const,
   ledger: ["ledger"] as const,
+  /** 截圖 AI 讀取的用量（每個使用者自己的，不屬於帳本） */
+  aiUsage: (since: string) => ["ai-usage", since] as const,
   accounts: (ledgerId: string) => ["accounts", ledgerId] as const,
   balances: (ledgerId: string) => ["balances", ledgerId] as const,
   openings: (ledgerId: string) => ["openings", ledgerId] as const,
