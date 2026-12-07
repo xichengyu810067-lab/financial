@@ -9,6 +9,7 @@
 --   6. 發票號碼去重；固定支出缺帳戶或類別被擋
 --   7. add_inbox_invoices：去重（帳本裡已有、同一批重複）、分類建議、全有或全無（里程碑 8 PR D）
 --   8. net_worth_at 與資產負債表的資產減負債一致（里程碑 8 PR D）
+--   9. 截圖 AI 讀取：重複提示、放進待確認匣（號碼可空）、全有或全無（里程碑 9 PR A）
 -- 全部通過時以 `ALL_OK` 例外結束，整個區塊回滾。
 --
 --   psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/inbox.sql 2>&1 | grep ALL_OK
@@ -190,6 +191,59 @@ begin
   select count(*) into n from public.net_worth_at(l1, array[current_date, current_date]);
   if n <> 1 then raise exception 'FAIL 重複的日期只回一列'; end if;
   checked := checked + 1;
+
+  -- ---------------------------------------------------------------------------
+  -- 9. 截圖 AI 讀取（里程碑 9）：重複提示、放進待確認匣（號碼可空）、全有或全無
+  --    此時待確認匣已有 CD00000001（80）、CD00000002（今天 50，待處理）
+  -- ---------------------------------------------------------------------------
+  select count(*) into n from public.find_possible_duplicates(l1, jsonb_build_array(
+    jsonb_build_object('invoice_no', 'CD00000001', 'entry_date', date '2026-10-01', 'amount', 1),
+    jsonb_build_object('entry_date', current_date, 'amount', 50),
+    jsonb_build_object('entry_date', date '2026-10-15', 'amount', 777)
+  )) f where (f.idx, f.reason) in ((0, 'in_inbox'), (1, 'possible'));
+  if n <> 2 then raise exception 'FAIL 重複提示：號碼相同應是 in_inbox、同日同金額應是 possible'; end if;
+  select count(*) into n from public.find_possible_duplicates(l1, jsonb_build_array(
+    jsonb_build_object('entry_date', date '2026-10-15', 'amount', 777)));
+  if n <> 0 then raise exception 'FAIL 沒有相符的卻被標成重複'; end if;
+  checked := checked + 2;
+
+  select array_agg(r) into added from public.add_inbox_ai_items(l1, jsonb_build_array(
+    jsonb_build_object('entry_date', date '2026-10-15', 'amount', 777, 'merchant_name', '巷口早餐店'),
+    jsonb_build_object('entry_date', date '2026-10-15', 'amount', 777, 'merchant_name', '巷口早餐店'),
+    jsonb_build_object('invoice_no', 'CD00000001', 'entry_date', current_date, 'amount', 80, 'merchant_name', '全家'),
+    jsonb_build_object('invoice_no', 'EF00000001', 'entry_date', date '2026-10-16', 'amount', 120, 'merchant_name', '台北全家',
+                       'items', jsonb_build_array(jsonb_build_object('name', '便當', 'amount', 120)))
+  )) r;
+  if coalesce(cardinality(added), 0) <> 3 then raise exception 'FAIL AI 讀取應放進 3 筆（沒號碼的照勾選全放、號碼重複的略過），實際 %', coalesce(cardinality(added), 0); end if;
+  select count(*) into n from public.inbox_items
+   where ledger_id = l1 and source = 'screenshot_ai' and status = 'pending' and kind = 'expense'
+     and invoice_no is null and entry_date = date '2026-10-15' and amount = 777;
+  if n <> 2 then raise exception 'FAIL 沒有號碼的兩筆都要放進去'; end if;
+  select count(*) into n from public.inbox_items
+   where ledger_id = l1 and invoice_no = 'EF00000001' and source = 'screenshot_ai' and category_id = traffic and from_account_id = bank;
+  if n <> 1 then raise exception 'FAIL AI 讀取也要照規則預選類別與帳戶'; end if;
+  select count(*) into n from public.find_possible_duplicates(l1, jsonb_build_array(
+    jsonb_build_object('entry_date', date '2026-10-15', 'amount', 777))) f where f.reason = 'possible';
+  if n <> 1 then raise exception 'FAIL 放進去之後再讀一次應標成可能重複'; end if;
+  select count(*) into n from public.add_inbox_ai_items(l1, '[]'::jsonb);
+  if n <> 0 then raise exception 'FAIL 空陣列應該什麼都不做'; end if;
+  checked := checked + 5;
+
+  begin
+    perform public.add_inbox_ai_items(l1, jsonb_build_array(
+      jsonb_build_object('entry_date', date '2026-10-17', 'amount', 30, 'merchant_name', '全有或全無'),
+      jsonb_build_object('entry_date', date '2026-10-17', 'amount', 0)));
+    raise exception 'FAIL 金額 0 卻沒被擋';
+  exception when check_violation then null;
+  end;
+  select count(*) into n from public.inbox_items where ledger_id = l1 and merchant_name = '全有或全無';
+  if n <> 0 then raise exception 'FAIL AI 讀取不是全有或全無'; end if;
+  begin
+    perform public.add_inbox_ai_items(l1, (select jsonb_agg(jsonb_build_object('entry_date', current_date, 'amount', 1)) from generate_series(1, 201)));
+    raise exception 'FAIL 超過 200 筆卻沒被擋';
+  exception when invalid_parameter_value then null;
+  end;
+  checked := checked + 2;
 
   -- ---------------------------------------------------------------------------
   -- 6. 去重與欄位檢查

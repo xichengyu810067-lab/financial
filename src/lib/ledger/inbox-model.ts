@@ -7,12 +7,13 @@ import { toCents } from "./posting";
  */
 
 export type InboxItem = Tables<"inbox_items">;
-export type InboxSource = "recurring" | "invoice_qr" | "invoice_csv";
+export type InboxSource = "recurring" | "invoice_qr" | "invoice_csv" | "screenshot_ai";
 
 export const SOURCE_LABELS: Record<InboxSource, string> = {
   recurring: "固定支出",
   invoice_qr: "掃描發票",
   invoice_csv: "載具匯入",
+  screenshot_ai: "截圖讀取",
 };
 
 /** 發票上的品項（PR B／C 寫入 items） */
