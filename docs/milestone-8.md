@@ -175,3 +175,4 @@ Migration `20261120090000_milestone_8_db_limits.sql`。套用前在正式資料�
 - **密碼外洩檢查**：Pro 方案才有，不開。
 - **上線（2026-12-06）**：Turnstile widget `financial`（網域 `financial-xicheng.vercel.app`、`vercel.app`）、Vercel 設好 site key 並重新部署、Supabase 開 CAPTCHA；直接呼叫登入 API 不帶 token 會被拒（`captcha_failed`）。Claude App 內建瀏覽器會被判成自動化（600010）過不了，一般 Chrome 會自動通過。
 - **失敗訊息分三種**（`captcha-messages.ts`）：沒載入、沒通過（建議換瀏覽器）、設定錯（請告訴管理員）。
+- **Supabase 後台密碼設定（2026-12-08 使用者確認已改）**：Secure password change 開、Minimum password length 8，跟本機 `config.toml` 一致。
