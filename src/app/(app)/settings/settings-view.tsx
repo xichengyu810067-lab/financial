@@ -19,11 +19,12 @@ import { throwIfFailed } from "@/lib/ledger/db";
 import { translateDbError } from "@/lib/ledger/errors";
 import { useLedger, useProfile, useUpdateLedger, useUpdateProfile } from "@/lib/ledger/queries";
 import type { Ledger, Profile } from "@/lib/ledger/types";
+import { AiUsageCard } from "./ai-usage-card";
 import { BackupCard } from "./backup-card";
 import { CarrierCard } from "./carrier-card";
 import { CategoryRulesCard } from "./category-rules-card";
 
-export function SettingsView() {
+export function SettingsView({ aiRead = false }: { aiRead?: boolean }) {
   const ledgerQuery = useLedger();
   const { data: ledger } = ledgerQuery;
   const profileQuery = useProfile();
@@ -46,11 +47,12 @@ export function SettingsView() {
       key={`${ledger.id}:${ledger.name}:${ledger.start_date}:${ledger.monthly_spending_limit}:${profile.display_name}:${profile.slogan}`}
       ledger={ledger}
       profile={profile}
+      aiRead={aiRead}
     />
   );
 }
 
-function SettingsForm({ ledger, profile }: { ledger: Ledger; profile: Profile & { email: string | null } }) {
+function SettingsForm({ ledger, profile, aiRead }: { ledger: Ledger; profile: Profile & { email: string | null }; aiRead: boolean }) {
   const updateLedger = useUpdateLedger();
   const updateProfile = useUpdateProfile();
   const { signingOut, signOut } = useSignOut();
@@ -146,6 +148,8 @@ function SettingsForm({ ledger, profile }: { ledger: Ledger; profile: Profile & 
         <CarrierCard profile={profile} />
 
         <CategoryRulesCard ledgerId={ledger.id} />
+
+        {aiRead && <AiUsageCard />}
 
         <BackupCard ledgerId={ledger.id} />
 

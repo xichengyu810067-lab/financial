@@ -78,6 +78,11 @@ jobs:
       DEV_TEST_EMAIL: e2e@financial.test
       DEV_TEST_PASSWORD: e2e-local-only # 只存在於 CI 的本機資料庫
       NEXT_TELEMETRY_DISABLED: "1"
+      # 讀截圖（里程碑 9）：假結果模式不呼叫 Anthropic、不花錢；白名單放 seed.sql 的測試帳號
+      AI_READ_FAKE: "1"
+      AI_READ_ALLOWED_USER_IDS: 00000000-0000-4000-8000-000000000e2e
+      # 各頁截圖（手機寬度的讀截圖流程等），跑完上傳成 artifact 方便看畫面
+      E2E_SCREENSHOTS: e2e-screenshots
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -107,4 +112,11 @@ jobs:
           path: |
             playwright-report
             test-results
+          retention-days: 7
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: e2e-screenshots
+          path: e2e-screenshots
+          if-no-files-found: ignore
           retention-days: 7

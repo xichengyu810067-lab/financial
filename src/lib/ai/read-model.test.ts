@@ -133,7 +133,7 @@ describe("假結果與輸出格式", () => {
       "2026-12-04 1280 expense",
       "2026-12-05 300 refund",
     ]);
-    expect(merged[0].invoiceNo).toBe("QA10000001");
+    expect(merged[0].invoiceNo).toBe("ZZ90000001");
   });
   it("放進待確認匣的欄位名稱對得上 add_inbox_ai_items", () => {
     expect(toInboxPayload(cand({ invoiceNo: "AB12345678", lines: [{ name: "拿鐵", qty: 1, price: 85 }] }))).toEqual({

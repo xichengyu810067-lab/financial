@@ -64,6 +64,8 @@ export async function cleanupE2EData(state?: RunState) {
   await del("recurring_rules", "name");
   await del("category_rules", "pattern");
   await del("inbox_items", "memo");
+  // 讀截圖（假結果）沒有發票號碼的項目：店名以 [E2E] 開頭
+  await del("inbox_items", "merchant_name");
   // 掃發票：ZZ 字軌的交易（拆成多筆時備註是品名）與待確認項目
   await del("entries", "invoice_no", `${E2E_INVOICE_PREFIX}%`);
   await del("inbox_items", "invoice_no", `${E2E_INVOICE_PREFIX}%`);

@@ -15,8 +15,8 @@ import { createClient } from "@/lib/supabase/server";
 // 一張圖最多約 4 分鐘（逾時 2 分鐘、重試一次），各張平行
 export const maxDuration = 300;
 
-// 防程式出錯連發（不是花費上限）：每個帳號每分鐘最多 10 次
-const limiter = createRateLimiter(10, 60_000);
+// 防程式出錯連發（不是花費上限）：每個帳號每分鐘最多 20 次（前端每張截圖各送一次，一批最多 5 次）
+const limiter = createRateLimiter(20, 60_000);
 
 const PRIVATE = { "Cache-Control": "private, no-store" };
 

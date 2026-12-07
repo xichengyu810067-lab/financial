@@ -47,6 +47,7 @@ next-env.d.ts
 /e2e/.auth/
 /playwright-report/
 /test-results/
+/e2e-screenshots/
 
 # zxing-wasm 的 WASM（predev／prebuild 從 node_modules 複製）
 /public/zxing/
