@@ -17,6 +17,7 @@ import { useIncomeStatement } from "@/lib/ledger/reports";
 import { DetailSheet } from "../reports/detail-sheet";
 import { sumAmounts, type DetailRequest } from "../reports/drill";
 import { CategoryWatch } from "./category-watch";
+import { MonthReviewCard } from "./month-review-card";
 import { SpendingHero } from "./spending-hero";
 
 interface MonthViewProps {
@@ -119,6 +120,8 @@ export function MonthView({ month: monthParam }: MonthViewProps) {
           )}
         </div>
       </header>
+
+      {!isCurrent && <MonthReviewCard ledgerId={ledger.id} month={month} accounts={accounts} />}
 
       <SpendingHero limit={ledger.monthly_spending_limit} spent={expense} isCurrent={isCurrent} daysLeft={daysLeft} expected={expected} />
 
