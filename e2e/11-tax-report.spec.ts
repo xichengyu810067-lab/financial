@@ -53,7 +53,8 @@ test("報稅分頁：依項目與人分組、保險上限提示、點開編輯�
   const insuranceId = await expense(insurance, 25000, insuranceMemo);
   const { error: taxError } = await supabase.from("entry_tax").insert({ entry_id: insuranceId, ledger_id: ledgerId, kind: null, person_id: added.id });
   if (taxError) throw new Error(`設定報稅對象失敗：${taxError.message}`);
-  await supabase.auth.signOut();
+  // 只登出這個 API 連線；預設的 global 會撤銷這個帳號所有登入，瀏覽器也會被登出，後面的測試全被導回登入頁
+  await supabase.auth.signOut({ scope: "local" });
 
   await page.goto(`/reports?tab=tax&year=${year}`);
   await expect(page.getByRole("tab", { name: "報稅" })).toHaveAttribute("aria-selected", "true");
