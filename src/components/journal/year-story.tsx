@@ -1,13 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { ImageDown } from "lucide-react";
+import { useEffect, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { toast } from "sonner";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { getColor } from "@/lib/ledger/colors";
 import { formatTWD } from "@/lib/ledger/format";
 import { isZero } from "@/lib/ledger/report-model";
-import { YEAR_CARD_LABELS, type YearCardKey, type YearReview } from "@/lib/ledger/year-review-model";
+import { drawYearAlbum, saveImage } from "@/lib/ledger/year-image";
+import { albumSummaryParts, YEAR_CARD_LABELS, type YearCardKey, type YearReview } from "@/lib/ledger/year-review-model";
 import { PickPolaroid } from "./pick-polaroid";
 
 interface YearStoryProps {
@@ -216,7 +219,7 @@ function SavedCard({ review }: { review: YearReview }) {
 }
 
 function AlbumCard({ review }: { review: YearReview }) {
-  const { year, months, total, saved, daysRecorded } = review;
+  const { year, months } = review;
   return (
     <div className="pt-1">
       <Title>{year} 年的相簿</Title>
@@ -250,11 +253,57 @@ function AlbumCard({ review }: { review: YearReview }) {
         })}
       </ol>
       <p className="mt-4 flex flex-wrap gap-x-1 font-hand text-[15px] tabular-nums">
-        <span className="whitespace-nowrap">全年 {formatTWD(total)}・</span>
-        <span className="whitespace-nowrap">{saved < 0 ? `多花 ${formatTWD(-saved)}` : `存下 ${formatTWD(saved)}`}・</span>
-        <span className="whitespace-nowrap">記了 {daysRecorded} 天</span>
+        {albumSummaryParts(review).map((part, i, parts) => (
+          <span key={part} className="whitespace-nowrap">
+            {part}
+            {i < parts.length - 1 && "・"}
+          </span>
+        ))}
       </p>
-      <p className="mt-1 text-right font-hand text-[14px] text-muted-foreground">—— 12/31 的你</p>
+      <div className="mt-2 flex items-center justify-between gap-3">
+        <SaveImageButton review={review} />
+        <p className="font-hand text-[14px] text-muted-foreground">—— 12/31 的你</p>
+      </div>
     </div>
+  );
+}
+
+/**
+ * 存成圖片：相簿一出現就先把圖畫好，按下去時才能立刻叫出分享選單（iPhone 只給很短的時間）。
+ * 手機選「儲存影像」存進相簿；電腦直接下載 PNG。
+ */
+function SaveImageButton({ review }: { review: YearReview }) {
+  const [file, setFile] = useState<File | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    drawYearAlbum(review)
+      .then((drawn) => {
+        if (alive) setFile(drawn);
+      })
+      .catch(() => {
+        if (alive) setFailed(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [review]);
+
+  const save = () => {
+    if (!file) return;
+    void saveImage(file).then((result) => {
+      if (result === "downloaded") toast.success(`已下載 ${file.name}`);
+    });
+  };
+
+  if (failed) {
+    return <p className="text-xs text-muted-foreground">圖片做不出來，可以改用截圖</p>;
+  }
+  return (
+    <Button size="sm" onClick={save} disabled={!file}>
+      <ImageDown aria-hidden />
+      {file ? "存成圖片" : "準備圖片…"}
+    </Button>
   );
 }
