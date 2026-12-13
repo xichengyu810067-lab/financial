@@ -497,3 +497,84 @@
     }
   }
 }
+
+/* 報稅清單列印版（里程碑 11，src/app/(app)/reports/tax-print-sheet.tsx）：畫面上不顯示；在報稅分頁列印時只印它 */
+.print-sheet {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm 12mm;
+  }
+  /* 深色時 next-themes 寫在 html style 的 color-scheme: dark 會讓頁邊印成黑的；列印前改成 light 由 tax-print-sheet 處理 */
+  html:has(body > .print-sheet) {
+    color-scheme: light;
+    background: #fff !important;
+  }
+  body:has(> .print-sheet) {
+    background: #fff !important;
+  }
+  body:has(> .print-sheet) > :not(.print-sheet) {
+    display: none !important;
+  }
+  .print-sheet {
+    display: block;
+    color: #000;
+    background: #fff;
+    font-size: 10pt;
+    line-height: 1.45;
+  }
+  .print-sheet h1 {
+    font-size: 15pt;
+    font-weight: 700;
+  }
+  .print-sheet h2 {
+    margin-top: 12pt;
+    font-size: 11.5pt;
+    font-weight: 700;
+    break-after: avoid;
+  }
+  .print-sheet .print-sub,
+  .print-sheet .print-note {
+    font-size: 9pt;
+    color: #333;
+  }
+  .print-sheet table {
+    width: 100%;
+    margin-top: 4pt;
+    border-collapse: collapse;
+  }
+  .print-sheet th,
+  .print-sheet td {
+    padding: 2pt 4pt;
+    border-bottom: 0.5pt solid #999;
+    text-align: left;
+    vertical-align: top;
+  }
+  .print-sheet thead th {
+    border-bottom: 1pt solid #000;
+  }
+  .print-sheet tr {
+    break-inside: avoid;
+  }
+  .print-sheet .num {
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .print-sheet .print-total td {
+    font-weight: 700;
+  }
+  .print-sheet .print-summary {
+    margin: 8pt 0;
+  }
+  .print-sheet .print-lines {
+    table-layout: fixed;
+  }
+  .print-sheet .print-summary th {
+    width: 55%;
+    font-weight: 400;
+  }
+}
