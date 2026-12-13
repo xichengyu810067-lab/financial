@@ -8,6 +8,7 @@ import { buildLines, type AccountRef, type Line } from "./posting";
 import { fetchAllRows, unwrap, withNumericAmount } from "./db";
 import { invalidateAfter } from "./invalidate";
 import { keys } from "./keys";
+import { entryTaxToSave, type TaxOverride } from "./tax-model";
 import type { Account } from "./types";
 
 export type Entry = Tables<"entries">;
@@ -71,6 +72,8 @@ export interface SaveEntryInput {
   memo?: string | null;
   /** 用來查科目類型以產生分錄 */
   accountsById: Map<string, Account>;
+  /** 報稅設定（里程碑 11）：不給就不動；給了就照這個存（跟類別又是本人時刪掉） */
+  tax?: { kind: TaxOverride | null; personId: string | null };
 }
 
 function ref(accountsById: Map<string, Account>, id: string | null | undefined, label: string): AccountRef {
@@ -130,6 +133,14 @@ export function useSaveEntry() {
         }),
       );
       if (!id) throw new Error("儲存失敗，請再試一次");
+      // 報稅設定（里程碑 11）：表單有動到才寫；跟類別又是本人就刪掉舊的。交易已經存好，這步失敗時說清楚
+      if (input.tax !== undefined) {
+        const row = entryTaxToSave(input.kind, input.tax);
+        const result = row
+          ? await supabase.from("entry_tax").upsert({ entry_id: id, ledger_id: input.ledgerId, kind: row.kind, person_id: row.person_id })
+          : await supabase.from("entry_tax").delete().eq("entry_id", id);
+        if (result.error) throw new Error("交易已儲存，但報稅設定沒有存成功，請再編輯一次");
+      }
       return id;
     },
     onSuccess: (_id, input) => invalidateAfter(queryClient, "entry", input.ledgerId),

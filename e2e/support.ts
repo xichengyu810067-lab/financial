@@ -53,7 +53,11 @@ export async function cleanupE2EData(state?: RunState) {
   const like = `${E2E}%`;
   const counts: Record<string, number> = {};
 
-  const del = async (table: "entries" | "goals" | "goal_deposits" | "recurring_rules" | "category_rules" | "inbox_items", column: string, pattern = like) => {
+  const del = async (
+    table: "entries" | "goals" | "goal_deposits" | "recurring_rules" | "category_rules" | "inbox_items" | "tax_people",
+    column: string,
+    pattern = like,
+  ) => {
     const { data, error } = await supabase.from(table).delete().eq("ledger_id", ledgerId).like(column, pattern).select("id");
     if (error) throw new Error(`清理 ${table} 失敗：${error.message}`);
     counts[table] = (counts[table] ?? 0) + (data?.length ?? 0);
@@ -70,6 +74,8 @@ export async function cleanupE2EData(state?: RunState) {
   // 掃發票：ZZ 字軌的交易（拆成多筆時備註是品名）與待確認項目
   await del("entries", "invoice_no", `${E2E_INVOICE_PREFIX}%`);
   await del("inbox_items", "invoice_no", `${E2E_INVOICE_PREFIX}%`);
+  // 里程碑 11：報稅對象（要在交易刪掉之後，交易的報稅設定才不會擋住）
+  await del("tax_people", "name");
 
   if (state) {
     const { data, error } = await supabase.from("budgets").delete().eq("ledger_id", ledgerId).gte("created_at", state.startedAt).select("id");

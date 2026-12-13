@@ -5,17 +5,21 @@ import { cn } from "cn";
 import { AccountIcon } from "@/components/account-icon";
 import type { Entry } from "@/lib/ledger/entries";
 import { formatTWD } from "@/lib/ledger/format";
+import type { TaxKind } from "@/lib/ledger/tax-model";
 import type { Account } from "@/lib/ledger/types";
+import { TaxTag } from "./tax-tag";
 
 interface EntryRowProps {
   entry: Entry;
   accountsById: Map<string, Account>;
   onSelect?: () => void;
   className?: string;
+  /** 算進報稅時顯示小標籤（里程碑 11） */
+  taxKind?: TaxKind | null;
 }
 
 /** 一列交易（圖示、標題、備註、金額）；整列是按鈕，點了開編輯。期初餘額不可點。 */
-export function EntryRow({ entry, accountsById, onSelect, className }: EntryRowProps) {
+export function EntryRow({ entry, accountsById, onSelect, className, taxKind }: EntryRowProps) {
   const category = entry.category_id ? accountsById.get(entry.category_id) : undefined;
   const parent = category?.parent_id ? accountsById.get(category.parent_id) : undefined;
   const from = entry.from_account_id ? accountsById.get(entry.from_account_id) : undefined;
@@ -52,7 +56,10 @@ export function EntryRow({ entry, accountsById, onSelect, className }: EntryRowP
         <AccountIcon icon={category?.icon} color={category?.color} />
       )}
       <span className="min-w-0 flex-1">
-        <span className="block truncate font-bold">{title}</span>
+        <span className="flex items-center gap-1.5">
+          <span className="truncate font-bold">{title}</span>
+          {taxKind && <TaxTag kind={taxKind} />}
+        </span>
         {subtitle && <span className="block truncate text-xs text-muted-foreground">{subtitle}</span>}
       </span>
       <span className={cn("shrink-0 text-sm font-bold tabular-nums", amountClass)}>{amountText}</span>

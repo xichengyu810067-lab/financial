@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TAX_KINDS } from "./tax-model";
 
 /**
  * 帳本 JSON 備份（里程碑 6 PR C）：格式、驗證與摘要都是純函式，方便單元測試。
@@ -48,6 +49,8 @@ const accountSchema = z.object({
   sort_order: z.number().int(),
   parent_id: nullableId,
   monthly_budget: money.nonnegative().nullable().optional(),
+  // 里程碑 11 起才有
+  tax_kind: z.enum(TAX_KINDS).nullable().optional(),
   created_at: optionalTimestamp,
 });
 
@@ -125,6 +128,21 @@ const categoryRuleSchema = z.object({
   created_at: optionalTimestamp,
 });
 
+// 里程碑 11：報稅對象與單筆的報稅設定
+const taxPersonSchema = z.object({
+  id,
+  name: z.string().trim().min(1).max(20),
+  relation: z.enum(["spouse", "family"]),
+  sort_order: z.number().int().optional(),
+  created_at: optionalTimestamp,
+});
+
+const entryTaxSchema = z.object({
+  entry_id: id,
+  kind: z.enum(["none", ...TAX_KINDS]).nullable(),
+  person_id: nullableId,
+});
+
 export const backupSchema = z.object({
   app: z.literal(BACKUP_APP),
   version: z.literal(BACKUP_VERSION),
@@ -140,6 +158,9 @@ export const backupSchema = z.object({
   // 里程碑 7 起才有；舊備份沒有就當作空的
   recurring_rules: z.array(recurringRuleSchema).default([]),
   category_rules: z.array(categoryRuleSchema).default([]),
+  // 里程碑 11 起才有；舊備份沒有就當作空的
+  tax_people: z.array(taxPersonSchema).default([]),
+  entry_tax: z.array(entryTaxSchema).default([]),
 });
 
 export type Backup = z.infer<typeof backupSchema>;
@@ -186,6 +207,8 @@ export interface BackupParts {
   goal_deposits: Row[];
   recurring_rules?: Row[];
   category_rules?: Row[];
+  tax_people?: Row[];
+  entry_tax?: Row[];
 }
 
 /** 組成要下載的備份物件（欄位順序固定，方便人看） */
@@ -218,6 +241,8 @@ export function buildBackup(parts: BackupParts, exportedAt: Date = new Date()) {
     goal_deposits: strip(parts.goal_deposits, ["ledger_id", "id"]),
     recurring_rules: strip(parts.recurring_rules ?? [], ["ledger_id", "id"]),
     category_rules: strip(parts.category_rules ?? [], ["ledger_id", "id"]),
+    tax_people: strip(parts.tax_people ?? [], ["ledger_id"]),
+    entry_tax: strip(parts.entry_tax ?? [], ["ledger_id"]),
   };
 }
 
@@ -290,6 +315,16 @@ export function parseBackup(text: string): ParseResult {
   if (backup.category_rules.some((r) => !accountIds.has(r.category_id) || missing(r.account_id))) {
     return { ok: false, error: "備份檔裡有分類規則指到不存在的帳戶或類別" };
   }
+  const personIds = new Set(backup.tax_people.map((p) => p.id));
+  if (personIds.size !== backup.tax_people.length || new Set(backup.entry_tax.map((t) => t.entry_id)).size !== backup.entry_tax.length) {
+    return { ok: false, error: "備份檔裡有重複的報稅對象或報稅設定" };
+  }
+  if (backup.tax_people.filter((p) => p.relation === "spouse").length > 1) return { ok: false, error: "備份檔裡有兩位以上的配偶" };
+  if (backup.accounts.some((a) => a.tax_kind && a.type !== "expense")) return { ok: false, error: "備份檔裡有不是支出的類別設了報稅項目" };
+  if (backup.entry_tax.some((t) => !entryIds.has(t.entry_id) || (t.person_id !== null && !personIds.has(t.person_id)))) {
+    return { ok: false, error: "備份檔裡有報稅設定指到不存在的交易或對象" };
+  }
+  if (backup.entry_tax.some((t) => t.kind === null && t.person_id === null)) return { ok: false, error: "備份檔裡有空的報稅設定" };
 
   // 每筆交易至少兩行分錄、每行只有借或貸、借貸相等
   const totals = new Map<string, { debit: number; credit: number; count: number }>();

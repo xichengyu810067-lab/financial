@@ -3,7 +3,7 @@
 --
 -- 在單一 DO 區塊裡建立兩位測試使用者，u1 記幾筆帳、設子類別、預算、目標與存入，
 -- 用 SQL 組出跟前端匯出相同格式的備份，然後確認：
---   1. 改動後還原，回到備份時的狀態（科目、餘額、交易、預算、目標、存入、帳本設定、固定支出、分類規則），id 重新產生
+--   1. 改動後還原，回到備份時的狀態（科目、餘額、交易、預算、目標、存入、帳本設定、固定支出、分類規則、報稅設定），id 重新產生
 --   2. 同一份備份還原兩次也不會撞主鍵
 --   3. 不能還原到別人的帳本
 --   4. 壞檔（借貸不平衡、參照不完整、版本不對）會被擋下，而且帳本維持原樣
@@ -18,7 +18,7 @@
 -- 帳本「指紋」：用名稱比對（還原後 id 會變），涵蓋科目、餘額、交易、預算、目標、存入、帳本設定
 create function pg_temp.ledger_signature(p_ledger uuid) returns text language sql as $f$
   select string_agg(x, '|' order by x) from (
-      select format('A:%s/%s/%s/%s/%s', a.name, a.type, coalesce(p.name, '-'), a.is_system, coalesce(b.balance, 0)) x
+      select format('A:%s/%s/%s/%s/%s/%s', a.name, a.type, coalesce(p.name, '-'), a.is_system, coalesce(b.balance, 0), coalesce(a.tax_kind, '-')) x
         from public.accounts a left join public.accounts p on p.id = a.parent_id
         left join public.account_balances b on b.account_id = a.id where a.ledger_id = p_ledger
       union all
@@ -41,6 +41,12 @@ create function pg_temp.ledger_signature(p_ledger uuid) returns text language sq
       select format('C:%s/%s/%s', cr.pattern, c.name, coalesce(a.name, '-'))
         from public.category_rules cr join public.accounts c on c.id = cr.category_id left join public.accounts a on a.id = cr.account_id
        where cr.ledger_id = p_ledger
+      union all
+      select format('P:%s/%s/%s', tp.name, tp.relation, tp.sort_order) from public.tax_people tp where tp.ledger_id = p_ledger
+      union all
+      select format('X:%s/%s/%s', coalesce(e.memo, '-'), coalesce(x.kind, '-'), coalesce(tp.name, '本人'))
+        from public.entry_tax x join public.entries e on e.id = x.entry_id left join public.tax_people tp on tp.id = x.person_id
+       where x.ledger_id = p_ledger
   ) s;
 $f$;
 -- 里程碑 8 起，新函式預設不再開放給 PUBLIC，測試輔助函式要明確授權
@@ -51,7 +57,7 @@ declare
   u1 uuid := gen_random_uuid();
   u2 uuid := gen_random_uuid();
   l1 uuid; l2 uuid;
-  cash1 uuid; bank1 uuid; food1 uuid; salary1 uuid; snack1 uuid; g1 uuid; g2 uuid;
+  cash1 uuid; bank1 uuid; food1 uuid; salary1 uuid; snack1 uuid; g1 uuid; g2 uuid; p1 uuid;
   month_start date := date_trunc('month', current_date)::date;
   backup jsonb; bad jsonb; result jsonb;
   before_sig text; after_sig text;
@@ -98,6 +104,11 @@ begin
   insert into public.recurring_rules (ledger_id, name, amount, from_account_id, category_id, frequency, day_of_month, next_date)
   values (l1, '房租', 12000, bank1, snack1, 'monthly', 5, current_date);
   insert into public.category_rules (ledger_id, pattern, category_id, account_id) values (l1, '全家', food1, cash1);
+  -- 里程碑 11：類別的報稅項目、報稅對象、單筆報稅設定
+  update public.accounts set tax_kind = 'donation' where id = snack1;
+  insert into public.tax_people (ledger_id, name, relation, sort_order) values (l1, '爸爸', 'family', 1) returning id into p1;
+  insert into public.entry_tax (entry_id, ledger_id, kind, person_id)
+  select id, l1, 'none', p1 from public.entries where ledger_id = l1 and memo = '鹹酥雞';
   set constraints all immediate;
   set constraints all deferred;
 
@@ -113,7 +124,9 @@ begin
     'goals', (select jsonb_agg(to_jsonb(g)) from public.goals g where ledger_id = l1),
     'goal_deposits', (select jsonb_agg(to_jsonb(d)) from public.goal_deposits d where ledger_id = l1),
     'recurring_rules', (select jsonb_agg(to_jsonb(r)) from public.recurring_rules r where ledger_id = l1),
-    'category_rules', (select jsonb_agg(to_jsonb(c)) from public.category_rules c where ledger_id = l1));
+    'category_rules', (select jsonb_agg(to_jsonb(c)) from public.category_rules c where ledger_id = l1),
+    'tax_people', (select jsonb_agg(to_jsonb(tp)) from public.tax_people tp where ledger_id = l1),
+    'entry_tax', (select jsonb_agg(to_jsonb(x)) from public.entry_tax x where ledger_id = l1));
 
   before_sig := pg_temp.ledger_signature(l1);
 
@@ -130,6 +143,9 @@ begin
   insert into public.accounts (ledger_id, name, type) values (l1, '多出來的類別', 'expense');
   delete from public.category_rules where ledger_id = l1;
   update public.recurring_rules set amount = 1 where ledger_id = l1;
+  delete from public.entry_tax where ledger_id = l1;
+  update public.tax_people set name = '改掉的名字' where ledger_id = l1;
+  update public.accounts set tax_kind = null where ledger_id = l1;
 
   result := public.restore_ledger(l1, backup);
   set constraints all immediate;
@@ -138,7 +154,7 @@ begin
   if after_sig is distinct from before_sig then
     raise exception 'FAIL 還原後跟備份不一致 before=[%] after=[%]', before_sig, after_sig;
   end if;
-  if (result ->> 'entries')::int <> 4 or (result ->> 'goals')::int <> 2 then
+  if (result ->> 'entries')::int <> 4 or (result ->> 'goals')::int <> 2 or (result ->> 'tax_people')::int <> 1 or (result ->> 'entry_tax')::int <> 1 then
     raise exception 'FAIL 還原回傳的筆數不對：%', result;
   end if;
   select count(*) into n from public.accounts where ledger_id = l1 and id = cash1;

@@ -82,17 +82,21 @@
 - **自動刪除**：Y 年的收據在 Y+1 年 5 月申報，留 5 年，Y+6 年 6 月 1 日起刪除。不另外開排程：打開平台時檢查並刪掉到期的照片，每天最多檢查一次。
 - 空間：Supabase 免費方案可以存 1 GB，一張約 300 KB。
 
-## 資料模型（新 migration，草案）
+## 資料模型
 
-- `accounts.tax_kind`：text，可以是空的；值限定為 `medical`、`insurance`、`nhi`、`donation`、`mortgage_interest`、`disaster`，只有支出類別能設。
-- `tax_people`：欄位有 `id`、`ledger_id`、`name`、`relation`（`self`／`spouse`／`family`）、`sort_order`。每個帳本預設一筆「本人」；每個帳本最多一位 `spouse`。
-- `entry_tax`：每筆交易一列，交易刪掉時跟著刪。欄位如下：
+PR A 的 migration 是 `20261213100000_milestone_11_tax_marks.sql`。實作時跟草案有兩處不同，都是為了少存不必要的列：「本人」不存列，`entry_tax` 只存改過的那幾筆。
+
+- `accounts.tax_kind`：text，可以是空的；值限定為 `medical`、`insurance`、`nhi`、`donation`、`mortgage_interest`、`disaster`，只有支出類別能設（資料庫檢查）。
+- `tax_people`：欄位有 `id`、`ledger_id`、`name`（1～20 字）、`relation`（`spouse`／`family`）、`sort_order`、`created_at`。
+  - **「本人」不存列**：交易的 `person_id` 是空的就是本人。所以不用替每個帳本預設一筆，也不用擋「不能刪本人」。
+  - 每個帳本最多一位 `spouse`（唯一索引）、最多 20 位。
+- `entry_tax`：**只有改過的交易才有一列**（改了項目，或不是本人）。跟類別又是本人時不存，表單改回來時會刪掉那一列。交易刪掉時跟著刪。欄位如下：
   - `entry_id`：主鍵，指到 `entries`。
   - `ledger_id`。
   - `kind`：空的代表跟類別，`none` 代表不算，其他值同 `tax_kind`。
-  - `person_id`：指到 `tax_people`。
-  - `receipt_path`：照片在 Storage 的路徑，沒有照片就是空的。
-  - `receipt_added_at`：照片放上去的時間。
+  - `person_id`：指到 `tax_people`，空的代表本人。已經有交易用到的對象刪不掉（`on delete restrict`），只能改名。
+  - 檢查：`kind` 和 `person_id` 至少一個不是空的。觸發器檢查交易和對象都屬於同一本帳本。
+  - `receipt_path`（照片在 Storage 的路徑）和 `receipt_added_at`（照片放上去的時間）在 PR C 的 migration 才加，到時「至少一個不是空的」的檢查也要把照片算進去。
 - 報稅清單在前端用純函式算（`src/lib/ledger/tax-model.ts`，配 Vitest），輸入是該年的支出、`entry_tax` 和類別。資料量是一年的支出，不需要另寫 RPC。
 - Storage：bucket 和 `storage.objects` 的 policy 寫在 migration 裡。
 - 照既有做法：RLS、`search_path = ''`、收回 `anon` 的權限，`rls.sql` 和目錄檢查也要補上。

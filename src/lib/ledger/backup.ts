@@ -7,13 +7,24 @@ import { backupFileName, buildBackup, type Backup } from "./backup-model";
 import { fetchAllRows, unwrap, unwrapOne } from "./db";
 import { resetRecurringSync } from "./inbox";
 
-type Table = "accounts" | "entries" | "entry_lines" | "budgets" | "goals" | "goal_deposits" | "recurring_rules" | "category_rules";
+type Table =
+  | "accounts"
+  | "entries"
+  | "entry_lines"
+  | "budgets"
+  | "goals"
+  | "goal_deposits"
+  | "recurring_rules"
+  | "category_rules"
+  | "tax_people"
+  | "entry_tax";
 
 /** 交易與分錄多的帳本要分頁抓（PostgREST 一次最多 1000 列） */
 async function fetchAll(table: Table, ledgerId: string): Promise<Record<string, unknown>[]> {
   const supabase = createClient();
   return fetchAllRows(
-    (from, to) => supabase.from(table).select("*").eq("ledger_id", ledgerId).order("id").range(from, to) as PromiseLike<{
+    // entry_tax 的主鍵是 entry_id（沒有 id 欄）
+    (from, to) => supabase.from(table).select("*").eq("ledger_id", ledgerId).order(table === "entry_tax" ? "entry_id" : "id").range(from, to) as PromiseLike<{
       data: Record<string, unknown>[] | null;
       error: { message: string } | null;
     }>,
@@ -27,12 +38,25 @@ export async function exportLedger(ledgerId: string) {
   const ledger = unwrapOne(ledgerResult, "找不到這本帳本");
   const profile = auth.user ? unwrap(await supabase.from("profiles").select("*").eq("id", auth.user.id).maybeSingle()) : null;
 
-  const [accounts, entries, entry_lines, budgets, goals, goal_deposits, recurring_rules, category_rules] = await Promise.all(
-    (["accounts", "entries", "entry_lines", "budgets", "goals", "goal_deposits", "recurring_rules", "category_rules"] as const).map((t) =>
-      fetchAll(t, ledgerId),
-    ),
+  const [accounts, entries, entry_lines, budgets, goals, goal_deposits, recurring_rules, category_rules, tax_people, entry_tax] = await Promise.all(
+    (
+      ["accounts", "entries", "entry_lines", "budgets", "goals", "goal_deposits", "recurring_rules", "category_rules", "tax_people", "entry_tax"] as const
+    ).map((t) => fetchAll(t, ledgerId)),
   );
-  return buildBackup({ ledger, profile, accounts, entries, entry_lines, budgets, goals, goal_deposits, recurring_rules, category_rules });
+  return buildBackup({
+    ledger,
+    profile,
+    accounts,
+    entries,
+    entry_lines,
+    budgets,
+    goals,
+    goal_deposits,
+    recurring_rules,
+    category_rules,
+    tax_people,
+    entry_tax,
+  });
 }
 
 /** 匯出並觸發下載；回傳交易筆數給提示用 */

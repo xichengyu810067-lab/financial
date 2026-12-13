@@ -13,6 +13,8 @@ import { throwIfFailed } from "@/lib/ledger/db";
 import { currentMonth, isValidMonth, monthLabel, useDeleteEntries, useEntries, type Entry } from "@/lib/ledger/entries";
 import { translateDbError } from "@/lib/ledger/errors";
 import { useAccounts, useLedger } from "@/lib/ledger/queries";
+import { useEntryTaxes } from "@/lib/ledger/tax";
+import { effectiveTaxKind } from "@/lib/ledger/tax-model";
 import { isBalanceAccount, isCategory } from "@/lib/ledger/types";
 import { DEFAULT_FILTERS, EntryFiltersBar, type EntryFilters } from "./entry-filters";
 import { EntryList, groupByDay } from "./entry-list";
@@ -31,6 +33,7 @@ export function TransactionsView() {
   const accountsQuery = useAccounts(ledgerId);
   const { data: accounts } = accountsQuery;
   const entriesQuery = useEntries(ledgerId, month);
+  const { data: entryTaxes } = useEntryTaxes(ledgerId);
   const { data: entries, isPending } = entriesQuery;
   const { openNew, openEdit, openCopy } = useEntrySheet();
   const remove = useDeleteEntries();
@@ -190,6 +193,7 @@ export function TransactionsView() {
               onEdit={openEdit}
               onCopy={openCopy}
               onDelete={setDeleting}
+              taxKindOf={(entry) => effectiveTaxKind(entry, entryTaxes?.get(entry.id), accountsById)}
             />
           </>
         )}

@@ -19,7 +19,11 @@ export const keys = {
     all: (ledgerId: string) => ["entries", ledgerId] as const,
     month: (ledgerId: string, month: string) => ["entries", ledgerId, "month", month] as const,
     range: (ledgerId: string, from: string, to: string) => ["entries", ledgerId, "range", from, to] as const,
+    /** 單筆改過的報稅設定（里程碑 11）；放在交易底下，記帳、刪交易時一起刷新 */
+    tax: (ledgerId: string) => ["entries", ledgerId, "tax"] as const,
   },
+  /** 報稅對象（配偶、家人） */
+  taxPeople: (ledgerId: string) => ["tax-people", ledgerId] as const,
 
   reports: {
     all: (ledgerId: string) => ["reports", ledgerId] as const,

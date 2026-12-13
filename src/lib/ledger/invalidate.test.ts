@@ -28,6 +28,13 @@ describe("affectedKeys", () => {
     expect(refreshes("entry", keys.accounts(L))).toBe(false);
   });
 
+  it("記帳後：單筆的報稅設定也重抓；報稅對象不動", () => {
+    expect(refreshes("entry", keys.entries.tax(L))).toBe(true);
+    expect(refreshes("entry", keys.taxPeople(L))).toBe(false);
+    expect(refreshes("taxPerson", keys.taxPeople(L))).toBe(true);
+    expect(refreshes("taxPerson", keys.entries.tax(L))).toBe(false);
+  });
+
   it("刪科目：待確認匣、固定支出、分類規則也要刷新（外鍵會連帶刪除或清空）", () => {
     expect(refreshes("account", keys.inbox.pending(L))).toBe(true);
     expect(refreshes("account", keys.inbox.recurring(L))).toBe(true);
