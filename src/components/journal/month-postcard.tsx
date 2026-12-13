@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
-import { getColor } from "@/lib/ledger/colors";
 import { formatTWD } from "@/lib/ledger/format";
 import { changeSentence, headlineOf, type MonthReview } from "@/lib/ledger/review-model";
+import { PickPolaroid } from "./pick-polaroid";
 
 interface MonthPostcardProps {
   review: MonthReview;
@@ -13,9 +13,6 @@ interface MonthPostcardProps {
   monthHref?: string;
   className?: string;
 }
-
-/** 三張拍立得各自的傾斜；減少動態時擺正 */
-const TILTS = ["-rotate-3", "rotate-2", "-rotate-1"] as const;
 
 const TONE_CLASS = { more: "text-expense", less: "text-income", same: "", plain: "", empty: "text-muted-foreground" } as const;
 
@@ -61,17 +58,7 @@ export function MonthPostcard({ review, onDismiss, monthHref, className }: Month
             <p className="mt-5 text-xs text-muted-foreground">錢主要花在</p>
             <ol className="mt-2 grid grid-cols-3 gap-2.5 sm:max-w-md sm:gap-4">
               {review.top.map((pick, i) => (
-                <li key={pick.id} className={cn("rounded-[3px] bg-card p-1.5 pb-2 ring-1 ring-border shadow-paper motion-reduce:rotate-0", TILTS[i])}>
-                  <div className={cn("grid aspect-[5/4] place-items-center rounded-[2px] px-1", getColor(pick.color).badge)}>
-                    <span className="text-[16px] font-bold tabular-nums sm:text-[19px]">{formatTWD(pick.amount)}</span>
-                  </div>
-                  <p className="mt-1.5 truncate text-center font-hand text-[15px]" title={pick.label}>
-                    {pick.label}
-                  </p>
-                  <p className="text-center text-[11px] text-muted-foreground tabular-nums">
-                    {Number(pick.date.slice(5, 7))}/{Number(pick.date.slice(8, 10))}
-                  </p>
-                </li>
+                <PickPolaroid key={pick.id} pick={pick} index={i} />
               ))}
             </ol>
           </>

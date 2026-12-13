@@ -22,6 +22,7 @@ import { useAccounts, useLedger, useProfile } from "@/lib/ledger/queries";
 import { round2 } from "@/lib/ledger/report-model";
 import { useEntriesInRange, useNetWorthAt } from "@/lib/ledger/reports";
 import { TodayReviewCard } from "../months/month-review-card";
+import { TodayYearReviewCard } from "../months/year-review-card";
 import { AlertsCard } from "./alerts-card";
 import { BudgetCard } from "./budget-card";
 import { DayCalendar } from "./day-calendar";
@@ -181,6 +182,8 @@ export function DayView({ date: dateParam }: DayViewProps) {
       </header>
 
       {isToday && <InboxBanner ledgerId={ledger.id} />}
+
+      {isToday && <TodayYearReviewCard ledgerId={ledger.id} today={today} accounts={accounts} />}
 
       {isToday && <TodayReviewCard ledgerId={ledger.id} today={today} accounts={accounts} />}
 

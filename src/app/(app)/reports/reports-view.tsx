@@ -9,6 +9,8 @@ import { throwIfFailed } from "@/lib/ledger/db";
 import { todayISO } from "@/lib/ledger/format";
 import { periodFromParams, periodToParams, type Period } from "@/lib/ledger/period";
 import { useAccounts, useLedger } from "@/lib/ledger/queries";
+import { hasYearReview } from "@/lib/ledger/year-review-model";
+import { YearReviewCard } from "../months/year-review-card";
 import { BalanceSheet } from "./balance-sheet";
 import { CashFlow } from "./cash-flow";
 import { DetailSheet } from "./detail-sheet";
@@ -75,6 +77,9 @@ export function ReportsView() {
   }
 
   const reportProps = { ledgerId, accounts, period, onDrill: openDetail };
+  // 選「年」看已結束的年份時，頂端放年度回顧（2026 年不出，見 docs/milestone-12.md）
+  const periodYear = Number(period.from.slice(0, 4));
+  const reviewYear = period.preset === "year" && hasYearReview(periodYear, today) ? periodYear : null;
 
   return (
     <>
@@ -82,6 +87,8 @@ export function ReportsView() {
 
       <div className="grid gap-4">
         <PeriodPicker period={period} today={today} onChange={(next) => navigate(tab, next)} />
+
+        {reviewYear !== null && <YearReviewCard ledgerId={ledgerId} year={reviewYear} accounts={accounts} />}
 
         <Tabs value={tab} onValueChange={(value) => navigate(value as ReportTab, period)}>
           <TabsList aria-label="報表種類">

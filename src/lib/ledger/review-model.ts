@@ -74,13 +74,23 @@ function pickColor(category: Account | undefined, parent: Account | undefined): 
   return own;
 }
 
-export function buildMonthReview({ month, statement, entries, recurringIds, accounts }: BuildInput): MonthReview {
-  const byId = new Map(accounts.map((a) => [a.id, a]));
-  const { start, end } = monthRange(month);
-  const total = statement.expense.current;
-  const previous = isZero(statement.expense.previous) ? null : statement.expense.previous;
+interface TopInput {
+  entries: Entry[];
+  recurringIds: ReadonlySet<string>;
+  accounts: Account[];
+  /** 期間起日（含） */
+  start: string;
+  /** 期間迄日（含） */
+  end: string;
+}
 
-  const top = entries
+/**
+ * 期間內最大的三筆支出（月底卡與年度回顧共用）：排除固定支出，依金額由大到小，同金額取日期早的。
+ * 拍立得上的字是備註，沒有就用類別名稱；底色見 pickColor。
+ */
+export function topExpenses({ entries, recurringIds, accounts, start, end }: TopInput): ReviewPick[] {
+  const byId = new Map(accounts.map((a) => [a.id, a]));
+  return entries
     .filter((e) => e.kind === "expense" && e.entry_date >= start && e.entry_date <= end && !recurringIds.has(e.id))
     .slice()
     .sort((a, b) => b.amount - a.amount || a.entry_date.localeCompare(b.entry_date) || a.created_at.localeCompare(b.created_at))
@@ -97,6 +107,13 @@ export function buildMonthReview({ month, statement, entries, recurringIds, acco
         color: pickColor(category, parent),
       };
     });
+}
+
+export function buildMonthReview({ month, statement, entries, recurringIds, accounts }: BuildInput): MonthReview {
+  const { start, end } = monthRange(month);
+  const total = statement.expense.current;
+  const previous = isZero(statement.expense.previous) ? null : statement.expense.previous;
+  const top = topExpenses({ entries, recurringIds, accounts, start, end });
 
   // 這個月沒有支出時標題寫「沒有記到支出」、不比較，類別變化那一句也不寫，免得前後矛盾
   const changes =
