@@ -76,6 +76,16 @@ export async function cleanupE2EData(state?: RunState) {
   await del("inbox_items", "invoice_no", `${E2E_INVOICE_PREFIX}%`);
   // 里程碑 11：報稅對象（要在交易刪掉之後，交易的報稅設定才不會擋住）
   await del("tax_people", "name");
+  // 里程碑 11 PR C：刪掉的交易留下的收據照片檔（路徑由資料庫記在待刪清單）
+  const trash = await supabase.from("receipt_trash").select("path").eq("ledger_id", ledgerId);
+  if (trash.error) throw new Error(`讀待刪照片失敗：${trash.error.message}`);
+  const trashPaths = (trash.data ?? []).map((t) => t.path);
+  if (trashPaths.length > 0) {
+    const removed = await supabase.storage.from("receipts").remove(trashPaths);
+    if (removed.error) throw new Error(`刪照片檔失敗：${removed.error.message}`);
+    await supabase.from("receipt_trash").delete().in("path", trashPaths);
+  }
+  counts.receipts = trashPaths.length;
 
   if (state) {
     const { data, error } = await supabase.from("budgets").delete().eq("ledger_id", ledgerId).gte("created_at", state.startedAt).select("id");

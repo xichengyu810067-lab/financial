@@ -97,6 +97,9 @@ PR A 的 migration 是 `20261213100000_milestone_11_tax_marks.sql`。實作時�
   - `person_id`：指到 `tax_people`，空的代表本人。已經有交易用到的對象刪不掉（`on delete restrict`），只能改名。
   - 檢查：`kind` 和 `person_id` 至少一個不是空的。觸發器檢查交易和對象都屬於同一本帳本。
   - `receipt_path`（照片在 Storage 的路徑）和 `receipt_added_at`（照片放上去的時間）在 PR C 的 migration 才加，到時「至少一個不是空的」的檢查也要把照片算進去。
+    - PR C 的 migration 是 `20261214100000_milestone_11_tax_receipts.sql`。只有照片、跟類別又是本人的交易也存一列；路徑一定在這筆交易自己的資料夾（資料庫檢查）；`receipt_added_at` 由觸發器設定。
+- `receipt_trash`（PR C）：待刪的照片檔。Storage 不准用 SQL 直接刪檔，所以照片換掉、拿掉，或交易刪掉（含還原備份、到期）時，觸發器先把舊路徑記在這裡，前端再用 Storage API 刪檔、刪掉這一列；刪檔失敗就留著，下次打開平台時再刪。
+- `expire_receipts(帳本)`（PR C）：把 Y+6 年 6 月 1 日（台北時間）起到期的照片拿掉，打開平台時每天最多呼叫一次。
 - 報稅清單在前端用純函式算（`src/lib/ledger/tax-model.ts`，配 Vitest），輸入是該年的支出、`entry_tax` 和類別。資料量是一年的支出，不需要另寫 RPC。
 - Storage：bucket 和 `storage.objects` 的 policy 寫在 migration 裡。
 - 照既有做法：RLS、`search_path = ''`、收回 `anon` 的權限，`rls.sql` 和目錄檢查也要補上。
@@ -151,3 +154,4 @@ PR A 的 migration 是 `20261213100000_milestone_11_tax_marks.sql`。實作時�
    - 2026-12-13（PR B）查詢時財政部還沒公告 116 年度的金額。程式先用 115 年度的金額，畫面和 CSV 都標明「116 年度還沒公告」。公告後在 `src/lib/ledger/tax-report-model.ts` 的 `STANDARD_DEDUCTIONS` 加一列。
 3. 儲蓄投資特別扣除額要不要從帳本的利息收入估。
 4. CI 的本機 Supabase 怎麼開 Storage，以及 E2E 怎麼測上傳。
+   - 2026-12-14（PR C）：E2E 那一段的 `supabase start` 不再排除 `storage-api`；bucket 與 policy 由 migration 建立。E2E 在瀏覽器用檔案選擇放照片，再用測試帳號的 API 連線列出 Storage 裡的檔案，確認換照片、刪照片、刪交易、到期時檔案真的刪掉。別的帳號看不到，由 `rls.sql` 用兩個帳號驗。

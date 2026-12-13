@@ -8,6 +8,9 @@
 --
 -- 里程碑 9 加上：ai_reads 只能讀寫自己的、不能改刪；AI 讀取的兩個 RPC 碰不到別人的帳本。
 --
+-- 里程碑 11 PR C 加上：收據照片（storage.objects 的 receipts bucket）別人看不到、刪不掉、放不進別人的資料夾；
+-- 換照片與到期刪除時舊檔記進 receipt_trash。
+--
 -- 里程碑 8 加上：
 --   * 目錄檢查：public 的表都開 RLS 且有 policy、檢視是 security_invoker、函式都固定 search_path、
 --     anon 沒有任何表或函式權限（keepalive() 除外）、觸發器與 SECURITY DEFINER 函式不能被登入者直接呼叫。
@@ -30,12 +33,15 @@ declare
   month_start date := date_trunc('month', current_date)::date;
   t text; stmt text; n bigint; amount numeric;
   tables text[] := array['ledgers', 'accounts', 'entries', 'entry_lines', 'budgets', 'goals', 'goal_deposits',
-                          'recurring_rules', 'category_rules', 'merchants', 'inbox_items', 'tax_people', 'entry_tax'];
+                          'recurring_rules', 'category_rules', 'merchants', 'inbox_items', 'tax_people', 'entry_tax',
+                          'receipt_trash'];
   checked int := 0;
   -- 里程碑 8：u2 自己的資料
   e2 uuid; g2 uuid; i2 uuid; i3 uuid; uid uuid;
   -- 里程碑 11：報稅對象
   p1 uuid; p2 uuid;
+  -- 里程碑 11 PR C：收據照片
+  rpath text; rpath2 text; e3 uuid;
   pair text[];
 begin
   -- ---------------------------------------------------------------------------
@@ -141,6 +147,19 @@ begin
    where ledger_id = l1 and ((name = '醫療' and tax_kind = 'medical') or (name = '保險' and tax_kind = 'insurance'));
   if n <> 2 then raise exception 'FAIL 新帳本的醫療、保險沒有預設報稅項目'; end if;
   checked := checked + 1;
+  -- 里程碑 11 PR C：收據照片。放照片會記下時間；換一張時舊檔記進待刪清單；照片放得進自己帳本這筆交易的資料夾
+  rpath := l1 || '/' || e1 || '/' || gen_random_uuid() || '.jpg';
+  update public.entry_tax set receipt_path = rpath, receipt_added_at = '2000-01-01' where entry_id = e1;
+  select count(*) into n from public.entry_tax where entry_id = e1 and receipt_added_at > now() - interval '1 minute';
+  if n <> 1 then raise exception 'FAIL 放照片的時間可以偽造或沒有記下'; end if;
+  update public.entry_tax set receipt_path = l1 || '/' || e1 || '/' || gen_random_uuid() || '.jpg' where entry_id = e1;
+  select count(*) into n from public.receipt_trash where ledger_id = l1 and path = rpath;
+  if n <> 1 then raise exception 'FAIL 換照片時舊檔沒有記進待刪清單'; end if;
+  insert into storage.objects (bucket_id, name) values ('receipts', rpath);
+  select count(*) into n from storage.objects where bucket_id = 'receipts' and name = rpath;
+  if n <> 1 then raise exception 'FAIL 本人看不到自己放的收據照片'; end if;
+  if not public.receipt_object_ok(rpath, true) then raise exception 'FAIL receipt_object_ok 對本人回 false'; end if;
+  checked := checked + 1;
   -- 里程碑 9：AI 讀取用量紀錄（建立時間一律是現在，不能偽造）
   insert into public.ai_reads (images, input_tokens, output_tokens, model, ok, created_at)
   values (1, 4000, 1500, 'claude-opus-5-5', true, now() - interval '400 days');
@@ -168,8 +187,8 @@ begin
     execute format('select count(*) from public.%I where %I = $1', t, case when t = 'ledgers' then 'id' else 'ledger_id' end) into n using l1;
     if n <> 0 then raise exception 'FAIL 他人讀得到 %（% 列）', t, n; end if;
 
-    execute format('update public.%I set %I = %I where %I = $1', t, case when t = 'entry_tax' then 'entry_id' else 'id' end,
-                   case when t = 'entry_tax' then 'entry_id' else 'id' end, case when t = 'ledgers' then 'id' else 'ledger_id' end) using l1;
+    execute format('update public.%I set %I = %I where %I = $1', t, case t when 'entry_tax' then 'entry_id' when 'receipt_trash' then 'path' else 'id' end,
+                   case t when 'entry_tax' then 'entry_id' when 'receipt_trash' then 'path' else 'id' end, case when t = 'ledgers' then 'id' else 'ledger_id' end) using l1;
     get diagnostics n = row_count;
     if n <> 0 then raise exception 'FAIL 他人改得到 %', t; end if;
 
@@ -189,6 +208,17 @@ begin
   select count(*) into n from public.account_balances where ledger_id = l1;
   if n <> 0 then raise exception 'FAIL 他人讀得到 account_balances'; end if;
   if public.is_ledger_owner(l1) then raise exception 'FAIL is_ledger_owner 對他人回 true'; end if;
+  checked := checked + 1;
+
+  -- 收據照片（里程碑 11 PR C）：看不到、刪不掉別人的照片。Storage 平常不准用 SQL 刪檔，測試時暫時放行
+  select count(*) into n from storage.objects where bucket_id = 'receipts' and name like l1 || '/%';
+  if n <> 0 then raise exception 'FAIL 他人看得到收據照片'; end if;
+  perform set_config('storage.allow_delete_query', 'true', true);
+  delete from storage.objects where bucket_id = 'receipts' and name = rpath;
+  get diagnostics n = row_count;
+  perform set_config('storage.allow_delete_query', 'false', true);
+  if n <> 0 then raise exception 'FAIL 他人刪得掉收據照片'; end if;
+  if public.receipt_object_ok(rpath, false) then raise exception 'FAIL receipt_object_ok 對他人回 true'; end if;
   checked := checked + 1;
 
   -- 報表與統計函式：拿不到任何數字
@@ -264,6 +294,8 @@ begin
     format('insert into public.category_rules (ledger_id, pattern, category_id) values (%L, %L, %L)', l1, '入侵', food1),
     format('insert into public.merchants (ledger_id, merchant_key) values (%L, %L)', l1, '入侵'),
     format('insert into public.inbox_items (ledger_id, source, entry_date, amount) values (%L, %L, current_date, 1)', l1, 'invoice_qr'),
+    format('insert into storage.objects (bucket_id, name) values (%L, %L)', 'receipts', l1 || '/' || e1 || '/' || gen_random_uuid() || '.jpg'),
+    format('select public.expire_receipts(%L)', l1),
     -- 自己的帳本，但參照 u1 的科目或目標
     format('insert into public.budgets (ledger_id, category_id, month, amount) values (%L, %L, %L, 1)', l2, food1, month_start),
     format('insert into public.goals (ledger_id, name, target_amount, account_id) values (%L, %L, 1, %L)', l2, '綁別人的帳戶', cash1),
@@ -338,6 +370,35 @@ begin
   update public.accounts set tax_kind = 'donation' where id = food2;
   get diagnostics n = row_count;
   if n <> 1 then raise exception 'FAIL 本人不能設類別的報稅項目'; end if;
+  -- 里程碑 11 PR C：自己的交易可以放照片；7 年前那筆的照片到期會被拿掉（只有照片的那一列整列刪），今年的不動
+  rpath2 := l2 || '/' || e2 || '/' || gen_random_uuid() || '.jpg';
+  insert into storage.objects (bucket_id, name) values ('receipts', rpath2);
+  update public.entry_tax set receipt_path = rpath2 where entry_id = e2;
+  get diagnostics n = row_count;
+  if n <> 1 then raise exception 'FAIL 本人不能替自己的交易放照片'; end if;
+  e3 := public.save_entry(
+    json_build_object('ledger_id', l2, 'kind', 'expense', 'entry_date', make_date(extract(year from current_date)::integer - 7, 3, 1),
+                      'amount', 40, 'from_account_id', cash2, 'category_id', food2)::jsonb,
+    json_build_array(json_build_object('account_id', food2, 'debit', 40, 'credit', 0),
+                     json_build_object('account_id', cash2, 'debit', 0, 'credit', 40))::jsonb);
+  insert into public.entry_tax (entry_id, ledger_id, receipt_path) values (e3, l2, l2 || '/' || e3 || '/' || gen_random_uuid() || '.jpg');
+  if public.expire_receipts(l2) <> 1 then raise exception 'FAIL 到期的收據沒有被拿掉'; end if;
+  select count(*) into n from public.entry_tax where entry_id = e3;
+  if n <> 0 then raise exception 'FAIL 到期後只有照片的那一列沒有刪掉'; end if;
+  select count(*) into n from public.entry_tax where entry_id = e2 and receipt_path = rpath2;
+  if n <> 1 then raise exception 'FAIL 還沒到期的收據被拿掉了'; end if;
+  select count(*) into n from public.receipt_trash where ledger_id = l2 and path like l2 || '/' || e3 || '/%';
+  if n <> 1 then raise exception 'FAIL 到期的收據沒有記進待刪清單'; end if;
+  -- 刪交易時照片也記進待刪清單；待刪清單本人可以刪
+  perform set_config('storage.allow_delete_query', 'true', true);
+  delete from storage.objects where bucket_id = 'receipts' and name = rpath2;
+  get diagnostics n = row_count;
+  perform set_config('storage.allow_delete_query', 'false', true);
+  if n <> 1 then raise exception 'FAIL 本人刪不掉自己的收據照片'; end if;
+  delete from public.receipt_trash where ledger_id = l2;
+  get diagnostics n = row_count;
+  if n <> 1 then raise exception 'FAIL 本人刪不掉自己的待刪清單'; end if;
+  checked := checked + 1;
   update public.inbox_items set status = 'dismissed', resolved_at = now() where id = i3 and status = 'pending';
   get diagnostics n = row_count;
   if n <> 1 then raise exception 'FAIL 本人不能略過待確認項目'; end if;
@@ -411,6 +472,14 @@ begin
     ['42501|23514', format('insert into public.entry_tax (entry_id, ledger_id, kind) values (%L, %L, %L)', e2, l1, 'medical')],
     ['23514', format('update public.entry_tax set person_id = %L where entry_id = %L', p1, e2)],
     ['23503', format('delete from public.tax_people where id = %L', p2)],
+    -- 收據照片（里程碑 11 PR C）：路徑只能在這筆交易自己的資料夾、只能是 jpg；待刪清單不能自己寫；
+    -- 照片只能放到自己帳本裡存在的交易底下
+    ['23514', format('update public.entry_tax set receipt_path = %L where entry_id = %L', l2 || '/' || e1 || '/' || gen_random_uuid() || '.jpg', e2)],
+    ['23514', format('update public.entry_tax set receipt_path = %L where entry_id = %L', l2 || '/' || e2 || '/receipt.png', e2)],
+    ['42501', format('insert into public.receipt_trash (path, ledger_id) values (%L, %L)', 'x', l2)],
+    ['42501', format('insert into storage.objects (bucket_id, name) values (%L, %L)', 'receipts', l2 || '/' || gen_random_uuid() || '/' || gen_random_uuid() || '.jpg')],
+    ['42501', format('insert into storage.objects (bucket_id, name) values (%L, %L)', 'receipts', l2 || '/' || e2 || '/receipt.png')],
+    ['42501', format('insert into storage.objects (bucket_id, name) values (%L, %L)', 'receipts', l2 || '/' || e2 || '/../' || gen_random_uuid() || '.jpg')],
     -- 年度回顧順序：只能是五個鍵名的一種排列（少一個、重複、不認得的鍵名、二維都不行）
     ['23514', format('update public.profiles set year_review_order = %L where id = %L', '{total,top,categories,saved}', u2)],
     ['23514', format('update public.profiles set year_review_order = %L where id = %L', '{total,top,categories,saved,saved}', u2)],
@@ -470,11 +539,24 @@ begin
     checked := checked + 1;
   end loop;
 
+  -- 收據照片（里程碑 11 PR C）：anon 看不到、也放不進去
+  begin
+    select count(*) into n from storage.objects where bucket_id = 'receipts';
+    if n <> 0 then raise exception 'FAIL anon 看得到收據照片（% 張）', n; end if;
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    insert into storage.objects (bucket_id, name) values ('receipts', l1 || '/' || e1 || '/' || gen_random_uuid() || '.jpg');
+    raise exception 'FAIL anon 可以放收據照片';
+  exception when insufficient_privilege then null;
+  end;
+  checked := checked + 2;
+
   -- anon 寫入：里程碑 8 收回權限後一律 permission denied
   foreach t in array tables || array['profiles', 'ai_reads'] loop
     foreach stmt in array array[
       format('insert into public.%I default values', t),
-      format('update public.%I set %I = %I', t, case when t = 'entry_tax' then 'entry_id' else 'id' end, case when t = 'entry_tax' then 'entry_id' else 'id' end),
+      format('update public.%I set %I = %I', t, case t when 'entry_tax' then 'entry_id' when 'receipt_trash' then 'path' else 'id' end, case t when 'entry_tax' then 'entry_id' when 'receipt_trash' then 'path' else 'id' end),
       format('delete from public.%I', t)
     ] loop
       begin
@@ -507,7 +589,9 @@ begin
     format('select public.generate_recurring_items(%L, current_date)', l1),
     format('select public.confirm_inbox_item(%L, %L::jsonb)', i1, '{"splits":[]}'),
     format('select public.suggest_category(%L, %L, null)', l1, '全家'),
-    format('select public.restore_ledger(%L, %L::jsonb)', l1, '{}')
+    format('select public.restore_ledger(%L, %L::jsonb)', l1, '{}'),
+    format('select public.expire_receipts(%L)', l1),
+    format('select public.receipt_object_ok(%L, false)', 'x')
   ] loop
     begin
       execute stmt;

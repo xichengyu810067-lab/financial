@@ -77,12 +77,17 @@ describe("要存的報稅設定", () => {
   });
 
   it("改了項目或是誰的就存", () => {
-    expect(entryTaxToSave("expense", { kind: "none", personId: null })).toEqual({ kind: "none", person_id: null });
-    expect(entryTaxToSave("expense", { kind: null, personId: "p1" })).toEqual({ kind: null, person_id: "p1" });
+    expect(entryTaxToSave("expense", { kind: "none", personId: null })).toEqual({ kind: "none", person_id: null, receipt_path: null });
+    expect(entryTaxToSave("expense", { kind: null, personId: "p1" })).toEqual({ kind: null, person_id: "p1", receipt_path: null });
   });
 
-  it("不是支出一律不存", () => {
+  it("跟類別又是本人，但有收據照片，也要存一列", () => {
+    expect(entryTaxToSave("expense", { kind: null, personId: null }, "L/E/x.jpg")).toEqual({ kind: null, person_id: null, receipt_path: "L/E/x.jpg" });
+  });
+
+  it("不是支出一律不存（照片也一起拿掉）", () => {
     expect(entryTaxToSave("income", { kind: "medical", personId: "p1" })).toBeNull();
+    expect(entryTaxToSave("transfer", { kind: null, personId: null }, "L/E/x.jpg")).toBeNull();
   });
 });
 

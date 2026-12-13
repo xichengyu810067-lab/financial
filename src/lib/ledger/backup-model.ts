@@ -141,6 +141,8 @@ const entryTaxSchema = z.object({
   entry_id: id,
   kind: z.enum(["none", ...TAX_KINDS]).nullable(),
   person_id: nullableId,
+  // 里程碑 11 PR C：只記有沒有收據照片，不含照片檔；還原時照片欄位是空的
+  has_receipt: z.boolean().optional(),
 });
 
 export const backupSchema = z.object({
@@ -242,7 +244,13 @@ export function buildBackup(parts: BackupParts, exportedAt: Date = new Date()) {
     recurring_rules: strip(parts.recurring_rules ?? [], ["ledger_id", "id"]),
     category_rules: strip(parts.category_rules ?? [], ["ledger_id", "id"]),
     tax_people: strip(parts.tax_people ?? [], ["ledger_id"]),
-    entry_tax: strip(parts.entry_tax ?? [], ["ledger_id"]),
+    // 收據照片不進備份：路徑換成 has_receipt（還原後照片欄位是空的）
+    entry_tax: (parts.entry_tax ?? []).map((row) => ({
+      entry_id: row.entry_id,
+      kind: row.kind ?? null,
+      person_id: row.person_id ?? null,
+      ...(row.receipt_path ? { has_receipt: true } : {}),
+    })),
   };
 }
 
@@ -324,7 +332,10 @@ export function parseBackup(text: string): ParseResult {
   if (backup.entry_tax.some((t) => !entryIds.has(t.entry_id) || (t.person_id !== null && !personIds.has(t.person_id)))) {
     return { ok: false, error: "備份檔裡有報稅設定指到不存在的交易或對象" };
   }
-  if (backup.entry_tax.some((t) => t.kind === null && t.person_id === null)) return { ok: false, error: "備份檔裡有空的報稅設定" };
+  // 只有收據照片的那一列（has_receipt）可以兩個都空；還原時不會建這一列
+  if (backup.entry_tax.some((t) => t.kind === null && t.person_id === null && !t.has_receipt)) {
+    return { ok: false, error: "備份檔裡有空的報稅設定" };
+  }
 
   // 每筆交易至少兩行分錄、每行只有借或貸、借貸相等
   const totals = new Map<string, { debit: number; credit: number; count: number }>();

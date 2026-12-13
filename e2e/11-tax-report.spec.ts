@@ -81,6 +81,6 @@ test("報稅分頁：依項目與人分組、保險上限提示、點開編輯�
   const bytes = await readFile((await download.path())!);
   expect([...bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
   const csv = bytes.toString("utf8");
-  expect(csv).toContain(`醫藥及生育費,本人,${today},醫療,${visitMemo},450\r\n`);
-  expect(csv).toContain(`人身保險費,${person},${today},保險,${insuranceMemo},25000\r\n`);
+  expect(csv).toContain(`醫藥及生育費,本人,${today},醫療,${visitMemo},450,\r\n`);
+  expect(csv).toContain(`人身保險費,${person},${today},保險,${insuranceMemo},25000,\r\n`);
 });

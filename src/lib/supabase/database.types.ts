@@ -224,14 +224,14 @@ isOneToOne: false
                   ]
                 },"entry_tax": {
                   Row: {
-                    "entry_id": string,"kind": string | null,"ledger_id": string,"person_id": string | null
+                    "entry_id": string,"kind": string | null,"ledger_id": string,"person_id": string | null,"receipt_added_at": string | null,"receipt_path": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "entry_id": string,"kind"?: string | null,"ledger_id": string,"person_id"?: string | null
+                    "entry_id": string,"kind"?: string | null,"ledger_id": string,"person_id"?: string | null,"receipt_added_at"?: string | null,"receipt_path"?: string | null
                   }
                   Update: {
-                    "entry_id"?: string,"kind"?: string | null,"ledger_id"?: string,"person_id"?: string | null
+                    "entry_id"?: string,"kind"?: string | null,"ledger_id"?: string,"person_id"?: string | null,"receipt_added_at"?: string | null,"receipt_path"?: string | null
                   }
                   Relationships: [
                     {
@@ -446,6 +446,20 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"receipt_trash": {
+                  Row: {
+                    "created_at": string,"ledger_id": string,"path": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"ledger_id": string,"path": string
+                  }
+                  Update: {
+                    "created_at"?: string,"ledger_id"?: string,"path"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"recurring_rules": {
                   Row: {
                     "amount": number,"amount_varies": boolean,"category_id": string | null,"created_at": string,"day_of_month": number | null,"frequency": string,"from_account_id": string | null,"id": string,"is_active": boolean,"kind": Database["public"]['Enums']["entry_kind"],"ledger_id": string,"memo": string | null,"month_of_year": number | null,"name": string,"next_date": string,"to_account_id": string | null,"weekday": number | null
@@ -625,6 +639,9 @@ isOneToOne: false
               "day": string,"entry_count": number,"expense": number,"income": number
             }[]
                            },
+"expire_receipts":
+{ Args: { "p_ledger": string }; Returns: number
+                           },
 "find_possible_duplicates":
 { Args: { "p_items": Json,"p_ledger": string }; Returns: {
               "idx": number,"reason": string
@@ -667,6 +684,9 @@ isOneToOne: false
 { Args: { "p_from": string,"p_ledger": string,"p_to": string }; Returns: {
               "month": string,"net_worth": number
             }[]
+                           },
+"receipt_object_ok":
+{ Args: { "p_name": string,"p_need_entry": boolean }; Returns: boolean
                            },
 "recurrence_on_or_after":
 { Args: { "p_day": number,"p_frequency": string,"p_from": string,"p_month": number,"p_weekday": number }; Returns: string

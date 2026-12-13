@@ -6,6 +6,7 @@ import type { Json } from "@/lib/supabase/database.types";
 import { backupFileName, buildBackup, type Backup } from "./backup-model";
 import { fetchAllRows, unwrap, unwrapOne } from "./db";
 import { resetRecurringSync } from "./inbox";
+import { purgeReceiptTrash } from "./receipts";
 
 type Table =
   | "accounts"
@@ -89,6 +90,8 @@ export function useRestoreLedger() {
     },
     onSuccess: (_r, { ledgerId }) => {
       resetRecurringSync(ledgerId);
+      // 備份不含照片檔：原本的照片隨交易一起刪掉，路徑在待刪清單裡
+      void purgeReceiptTrash(ledgerId);
       void queryClient.resetQueries();
     },
   });

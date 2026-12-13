@@ -268,6 +268,25 @@ describe("報稅（里程碑 11）", () => {
     expect(result.ok && result.backup.entry_tax).toEqual([{ entry_id: "e2", kind: "none", person_id: "p1" }]);
   });
 
+  it("收據照片（PR C）只記有沒有，不放路徑與時間；只有照片的那一列也讀得回來", () => {
+    const backup = buildBackup(
+      {
+        ...parts(),
+        entry_tax: [
+          { entry_id: "e1", ledger_id: L, kind: null, person_id: null, receipt_path: `${L}/e1/r.jpg`, receipt_added_at: ts },
+          { entry_id: "e2", ledger_id: L, kind: "none", person_id: null, receipt_path: null, receipt_added_at: null },
+        ],
+      },
+      new Date("2026-11-18T10:00:00Z"),
+    );
+    expect(backup.entry_tax).toEqual([
+      { entry_id: "e1", kind: null, person_id: null, has_receipt: true },
+      { entry_id: "e2", kind: "none", person_id: null },
+    ]);
+    const result = parseBackup(text(backup));
+    expect(result.ok && result.backup.entry_tax[0]).toEqual({ entry_id: "e1", kind: null, person_id: null, has_receipt: true });
+  });
+
   it("舊備份沒有報稅資料也能讀，當作空的", () => {
     const old = exported() as Record<string, unknown>;
     delete old.tax_people;

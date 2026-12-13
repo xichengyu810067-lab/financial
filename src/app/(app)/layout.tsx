@@ -7,6 +7,7 @@ import { TopNav } from "@/components/app-shell/top-nav";
 import { EntrySheetHost, EntrySheetProvider } from "@/components/entry/entry-sheet-provider";
 import { FeedbackProvider } from "@/components/journal/animations/feedback-provider";
 import { PaperPage } from "@/components/journal/paper-page";
+import { ReceiptExpiry } from "@/components/receipt-expiry";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SessionHydration } from "@/components/session-hydration";
 import { getSession } from "@/lib/auth/session";
@@ -46,6 +47,7 @@ async function AppGate({ children }: { children: ReactNode }) {
     <SessionHydration>
       {children}
       <EntrySheetHost />
+      <ReceiptExpiry />
     </SessionHydration>
   );
 }

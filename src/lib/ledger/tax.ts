@@ -61,10 +61,15 @@ export function useEntryTaxes(ledgerId: string | undefined) {
     queryFn: async (): Promise<Map<string, EntryTax>> => {
       const supabase = createClient();
       const rows = await fetchAllRows((from, to) =>
-        supabase.from("entry_tax").select("entry_id, kind, person_id").eq("ledger_id", ledgerId!).order("entry_id").range(from, to),
+        supabase.from("entry_tax").select("entry_id, kind, person_id, receipt_path").eq("ledger_id", ledgerId!).order("entry_id").range(from, to),
       );
       return new Map(
-        rows.map((r) => [r.entry_id, { entry_id: r.entry_id, kind: isTaxOverride(r.kind) ? r.kind : null, person_id: r.person_id }] as const),
+        rows.map((r) => [r.entry_id, {
+            entry_id: r.entry_id,
+            kind: isTaxOverride(r.kind) ? r.kind : null,
+            person_id: r.person_id,
+            receipt_path: r.receipt_path,
+          }] as const),
       );
     },
   });

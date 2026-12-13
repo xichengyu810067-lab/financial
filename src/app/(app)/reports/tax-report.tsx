@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, Download, Printer, TriangleAlert } from "lucide-react";
+import { Camera, ChevronLeft, ChevronRight, Download, Printer, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { useEntrySheet } from "@/components/entry/entry-sheet-provider";
 import { Button } from "@/components/ui/button";
@@ -225,7 +225,7 @@ function KindGroup({ group, onSelect }: { group: TaxKindGroup<Entry>; onSelect: 
                   <button
                     type="button"
                     onClick={() => onSelect(line.entry)}
-                    aria-label={`${date} ${name} ${formatTWD(Number(line.entry.amount))}`}
+                    aria-label={`${date} ${name} ${formatTWD(Number(line.entry.amount))}${line.hasReceipt ? "，有收據照片" : ""}`}
                     className="flex min-h-11 w-full items-center gap-3 rounded-lg px-2 text-left hover:bg-muted focus-visible:bg-muted"
                   >
                     <span className="w-11 shrink-0 text-xs text-muted-foreground tabular-nums">{date}</span>
@@ -233,6 +233,7 @@ function KindGroup({ group, onSelect }: { group: TaxKindGroup<Entry>; onSelect: 
                       <span className="block truncate text-sm">{name}</span>
                       {line.entry.memo && <span className="block truncate text-xs text-muted-foreground">{line.categoryName}</span>}
                     </span>
+                    {line.hasReceipt && <Camera className="size-4 shrink-0 text-muted-foreground" aria-hidden />}
                     <span className="shrink-0 text-sm font-bold tabular-nums">{formatTWD(Number(line.entry.amount))}</span>
                   </button>
                 </li>

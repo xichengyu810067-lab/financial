@@ -20,7 +20,8 @@ import { todayISO, yesterdayISO } from "@/lib/ledger/format";
 import type { Line } from "@/lib/ledger/posting";
 import { readLastAccounts, writeLastAccounts } from "@/lib/ledger/preferences";
 import { useEntryTaxes } from "@/lib/ledger/tax";
-import type { TaxOverride } from "@/lib/ledger/tax-model";
+import type { ReceiptChange } from "@/lib/ledger/receipt-model";
+import { effectiveTaxKind, type TaxOverride } from "@/lib/ledger/tax-model";
 import { isBalanceAccount, type Account, type AccountBalance, type Ledger } from "@/lib/ledger/types";
 import { AccountSelect } from "./account-select";
 import { AmountInput } from "./amount-input";
@@ -89,6 +90,9 @@ export function EntryForm({ ledger, accounts, balances, mode, entry, onDone }: E
   const { data: entryTaxes } = useEntryTaxes(ledger.id);
   const existingTax = entry && mode !== "new" ? entryTaxes?.get(entry.id) : undefined;
   const shownTax: TaxChoice = taxChoice ?? { kind: existingTax?.kind ?? null, personId: existingTax?.person_id ?? null };
+  // 收據照片（里程碑 11 PR C）：undefined＝沒動。照片跟著交易 id，複製時不帶
+  const [receiptChange, setReceiptChange] = useState<ReceiptChange>();
+  const existingReceipt = mode === "edit" ? (existingTax?.receipt_path ?? null) : null;
   const save = useSaveEntry();
   const remove = useDeleteEntries();
   const feedback = useFeedback();
@@ -168,6 +172,15 @@ export function EntryForm({ ledger, accounts, balances, mode, entry, onDone }: E
     return undefined;
   };
 
+  /** 要存的照片變更：不是支出就不動（整列會被刪掉）；不算進報稅時不放新照片 */
+  const receiptToSave = (): ReceiptChange | undefined => {
+    if (form.kind !== "expense" || !receiptChange) return undefined;
+    if (receiptChange.action === "set" && !effectiveTaxKind({ kind: "expense", category_id: form.categoryId }, shownTax, accountsById)) {
+      return undefined;
+    }
+    return receiptChange;
+  };
+
   const submit = async (andNew: boolean) => {
     setSubmitted(true);
     const problem = validate();
@@ -189,6 +202,11 @@ export function EntryForm({ ledger, accounts, balances, mode, entry, onDone }: E
         memo: form.memo,
         accountsById,
         tax: taxToSave(),
+        receipt: receiptToSave(),
+        currentTax:
+          mode === "edit" && existingTax
+            ? { kind: existingTax.kind, personId: existingTax.person_id, receiptPath: existingTax.receipt_path ?? null }
+            : undefined,
       });
       writeLastAccounts(
         ledger.id,
@@ -225,6 +243,7 @@ export function EntryForm({ ledger, accounts, balances, mode, entry, onDone }: E
       if (andNew) {
         setForm((f) => ({ ...f, amount: "", categoryId: "", memo: "" }));
         setTaxChoice(null);
+        setReceiptChange(undefined);
         setSubmitted(false);
         amountRef.current?.focus();
       } else {
@@ -330,7 +349,14 @@ export function EntryForm({ ledger, accounts, balances, mode, entry, onDone }: E
       )}
 
       {form.kind === "expense" && (
-        <TaxFields ledgerId={ledger.id} categoryId={form.categoryId} accountsById={accountsById} value={shownTax} onChange={setTaxChoice} />
+        <TaxFields
+          ledgerId={ledger.id}
+          categoryId={form.categoryId}
+          accountsById={accountsById}
+          value={shownTax}
+          onChange={setTaxChoice}
+          receipt={{ existingPath: existingReceipt, change: receiptChange, onChange: setReceiptChange, entryDate: form.date }}
+        />
       )}
 
       <Field label="備註" htmlFor="entry-memo" hint="選填，最多 100 字">

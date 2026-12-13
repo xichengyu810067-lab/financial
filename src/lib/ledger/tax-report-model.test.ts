@@ -195,11 +195,15 @@ describe("taxReportCsv", () => {
   it("UTF-8 BOM、CRLF、逗號與引號加引號、開頭是 = 的備註不會變公式", () => {
     const a = entry("medical", 450, "2027-03-02", '掛號,"初診"');
     const b = entry("medical", 50, "2027-03-03", "=1+1");
-    const report = buildTaxReport({ year: 2027, entries: [a, b], overrides: new Map(), accountsById, people: [] });
+    // a 只有收據照片（跟類別、本人）：還是算本人的醫藥費，CSV 標「有」
+    const overrides = new Map([[a.id, { entry_id: a.id, kind: null, person_id: null, receipt_path: "L/E/r.jpg" }]]);
+    const report = buildTaxReport({ year: 2027, entries: [a, b], overrides, accountsById, people: [] });
+    expect(report.groups[0].people[0].lines.map((l) => l.hasReceipt)).toEqual([true, false]);
     const csv = taxReportCsv(report);
     expect(csv.startsWith("﻿報稅清單,2027 年的帳（116 年度，2028 年 5 月申報）\r\n")).toBe(true);
-    expect(csv).toContain('醫藥及生育費,本人,2027-03-02,醫療,"掛號,""初診""",450\r\n');
-    expect(csv).toContain("醫藥及生育費,本人,2027-03-03,醫療,'=1+1,50\r\n");
+    expect(csv).toContain("項目,是誰的,日期,類別,備註,金額,收據照片\r\n");
+    expect(csv).toContain('醫藥及生育費,本人,2027-03-02,醫療,"掛號,""初診""",450,有\r\n');
+    expect(csv).toContain("醫藥及生育費,本人,2027-03-03,醫療,'=1+1,50,\r\n");
     expect(csv).toContain("列舉合計,500\r\n");
     expect(csv).toContain("標準扣除額,136000,單身，115 年度金額（116 年度還沒公告）\r\n");
     // 「$135,500」有逗號，整格加引號
