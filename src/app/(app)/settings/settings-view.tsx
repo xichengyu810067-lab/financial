@@ -23,6 +23,7 @@ import { AiUsageCard } from "./ai-usage-card";
 import { BackupCard } from "./backup-card";
 import { CarrierCard } from "./carrier-card";
 import { CategoryRulesCard } from "./category-rules-card";
+import { YearReviewOrderCard } from "./year-review-order-card";
 
 export function SettingsView({ aiRead = false }: { aiRead?: boolean }) {
   const ledgerQuery = useLedger();
@@ -144,6 +145,8 @@ function SettingsForm({ ledger, profile, aiRead }: { ledger: Ledger; profile: Pr
         </Card>
 
         <AppearanceCard profile={profile} />
+
+        <YearReviewOrderCard profile={profile} />
 
         <CarrierCard profile={profile} />
 

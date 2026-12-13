@@ -30,6 +30,8 @@ const profileSchema = z
     display_name: z.string().nullable().optional(),
     slogan: z.string().nullable().optional(),
     animations_enabled: z.boolean().optional(),
+    // 里程碑 12 起才有；跟其他個人資料一樣只匯出、還原帳本時不會改它
+    year_review_order: z.array(z.string()).nullable().optional(),
   })
   .nullable()
   .optional();
@@ -201,7 +203,12 @@ export function buildBackup(parts: BackupParts, exportedAt: Date = new Date()) {
       monthly_spending_limit: ledger.monthly_spending_limit ?? null,
     },
     profile: profile
-      ? { display_name: profile.display_name ?? null, slogan: profile.slogan ?? null, animations_enabled: profile.animations_enabled ?? true }
+      ? {
+          display_name: profile.display_name ?? null,
+          slogan: profile.slogan ?? null,
+          animations_enabled: profile.animations_enabled ?? true,
+          year_review_order: profile.year_review_order ?? null,
+        }
       : null,
     accounts: strip(parts.accounts, ["ledger_id"]),
     entries: strip(parts.entries, ["ledger_id", "created_by"]),

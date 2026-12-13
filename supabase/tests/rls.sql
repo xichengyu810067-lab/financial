@@ -309,6 +309,13 @@ begin
   update public.profiles set display_name = '測試二號' where id = u2;
   get diagnostics n = row_count;
   if n <> 1 then raise exception 'FAIL 本人改不了自己的 profile'; end if;
+  -- 里程碑 12：年度回顧順序可以存任一種排列，也可以清成預設
+  update public.profiles set year_review_order = array['album', 'total', 'top', 'categories', 'saved'] where id = u2;
+  get diagnostics n = row_count;
+  if n <> 1 then raise exception 'FAIL 本人存不了年度回顧順序'; end if;
+  update public.profiles set year_review_order = null where id = u2;
+  get diagnostics n = row_count;
+  if n <> 1 then raise exception 'FAIL 本人清不掉年度回顧順序'; end if;
   update public.ledgers set name = '改名的帳本' where id = l2;
   get diagnostics n = row_count;
   if n <> 1 then raise exception 'FAIL 本人改不了自己的帳本名稱'; end if;
@@ -372,6 +379,12 @@ begin
     -- 長度上限
     ['23514', format('insert into public.goals (ledger_id, name, target_amount) values (%L, %L, 1)', l2, repeat('長', 51))],
     ['23514', format('update public.profiles set slogan = %L where id = %L', repeat('x', 61), u2)],
+    -- 年度回顧順序：只能是五個鍵名的一種排列（少一個、重複、不認得的鍵名、二維都不行）
+    ['23514', format('update public.profiles set year_review_order = %L where id = %L', '{total,top,categories,saved}', u2)],
+    ['23514', format('update public.profiles set year_review_order = %L where id = %L', '{total,top,categories,saved,saved}', u2)],
+    ['23514', format('update public.profiles set year_review_order = %L where id = %L', '{total,top,categories,saved,photos}', u2)],
+    ['23514', format('update public.profiles set year_review_order = %L where id = %L', '{total,top,categories,saved,album,album}', u2)],
+    ['23514', format('update public.profiles set year_review_order = %L where id = %L', '{{total,top,categories,saved,album}}', u2)],
     ['23514', format('update public.ledgers set name = %L where id = %L', '   ', l2)],
     ['23514', format('select public.save_entry(%L::jsonb, %L::jsonb)',
       json_build_object('ledger_id', l2, 'kind', 'expense', 'entry_date', current_date, 'amount', 5, 'from_account_id', cash2, 'category_id', food2, 'memo', repeat('m', 201)),
