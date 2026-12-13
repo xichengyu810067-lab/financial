@@ -248,3 +248,55 @@ describe("固定支出與分類規則（里程碑 7）", () => {
     expect(!result.ok && result.error).toContain("分類規則");
   });
 });
+
+describe("報稅（里程碑 11）", () => {
+  const withTax = () =>
+    buildBackup(
+      {
+        ...parts(),
+        tax_people: [{ id: "p1", ledger_id: L, name: "爸爸", relation: "family", sort_order: 1, created_at: ts }],
+        entry_tax: [{ entry_id: "e2", ledger_id: L, kind: "none", person_id: "p1" }],
+      },
+      new Date("2026-11-18T10:00:00Z"),
+    );
+
+  it("匯出報稅對象與單筆設定，去掉 ledger_id；讀得回來", () => {
+    const backup = withTax();
+    expect(backup.tax_people).toEqual([{ id: "p1", name: "爸爸", relation: "family", sort_order: 1, created_at: ts }]);
+    expect(backup.entry_tax).toEqual([{ entry_id: "e2", kind: "none", person_id: "p1" }]);
+    const result = parseBackup(text(backup));
+    expect(result.ok && result.backup.entry_tax).toEqual([{ entry_id: "e2", kind: "none", person_id: "p1" }]);
+  });
+
+  it("舊備份沒有報稅資料也能讀，當作空的", () => {
+    const old = exported() as Record<string, unknown>;
+    delete old.tax_people;
+    delete old.entry_tax;
+    const result = parseBackup(text(old));
+    expect(result.ok && result.backup.tax_people).toEqual([]);
+    expect(result.ok && result.backup.entry_tax).toEqual([]);
+  });
+
+  it("報稅設定指到不存在的交易或對象、兩位配偶、收入類別設報稅項目 → 擋下", () => {
+    const missingEntry = withTax();
+    missingEntry.entry_tax[0] = { ...missingEntry.entry_tax[0], entry_id: "nope" };
+    expect(parseBackup(text(missingEntry)).ok).toBe(false);
+
+    const missingPerson = withTax();
+    missingPerson.entry_tax[0] = { ...missingPerson.entry_tax[0], person_id: "nope" };
+    expect(parseBackup(text(missingPerson)).ok).toBe(false);
+
+    const twoSpouses = withTax();
+    twoSpouses.tax_people = [
+      { id: "s1", name: "甲", relation: "spouse" },
+      { id: "s2", name: "乙", relation: "spouse" },
+    ];
+    twoSpouses.entry_tax = [];
+    const spouseResult = parseBackup(text(twoSpouses));
+    expect(!spouseResult.ok && spouseResult.error).toContain("配偶");
+
+    const revenueTax = withTax();
+    revenueTax.accounts = revenueTax.accounts.map((a) => (a.id === "salary" ? { ...a, tax_kind: "medical" } : a));
+    expect(parseBackup(text(revenueTax)).ok).toBe(false);
+  });
+});

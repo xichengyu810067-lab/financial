@@ -31,6 +31,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { throwIfFailed } from "@/lib/ledger/db";
 import { translateDbError } from "@/lib/ledger/errors";
 import { formatTWD } from "@/lib/ledger/format";
+import { isTaxKind, TAX_KIND_LABELS } from "@/lib/ledger/tax-model";
 import { useAccounts, useBalances, useDeleteAccount, useLedger, useMoveAccount, useSetArchived } from "@/lib/ledger/queries";
 import { isCategory, type Account } from "@/lib/ledger/types";
 import { CategoryDialog } from "./category-dialog";
@@ -262,6 +263,11 @@ function CategoryRow({ category, isChild, isFirst, isLast, onMove, onEdit, onAdd
         {category.type === "expense" && category.monthly_budget !== null && (
           <Badge variant="outline" className="ml-2 align-middle tabular-nums">
             基準線 {formatTWD(category.monthly_budget)}
+          </Badge>
+        )}
+        {isTaxKind(category.tax_kind) && (
+          <Badge variant="secondary" className="ml-2 align-middle">
+            報稅・{TAX_KIND_LABELS[category.tax_kind]}
           </Badge>
         )}
       </span>

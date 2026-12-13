@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { Controller, useForm } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -22,6 +22,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { DEFAULT_EXPENSE_COLOR } from "@/lib/ledger/colors";
 import { translateDbError } from "@/lib/ledger/errors";
 import { useSaveAccount } from "@/lib/ledger/queries";
+import { isTaxKind, TAX_KIND_LABELS, TAX_KINDS } from "@/lib/ledger/tax-model";
 import type { Account } from "@/lib/ledger/types";
 
 const NONE = "__none__";
@@ -31,6 +32,7 @@ const schema = z.object({
   parentId: z.string(),
   icon: z.string().min(1, "請選擇圖示"),
   color: z.string().min(1, "請選擇顏色"),
+  taxKind: z.string(),
   budget: z
     .string()
     .trim()
@@ -77,6 +79,15 @@ export function CategoryDialog({
 
   const parentItems = [{ value: NONE, label: "無（第一層類別）" }, ...parentOptions.map((p) => ({ value: p.id, label: p.name }))];
 
+  // 報稅項目（里程碑 11）：子類別不設就跟上層
+  const parentId = useWatch({ control: form.control, name: "parentId" });
+  const parent = parentId === NONE ? undefined : parentOptions.find((p) => p.id === parentId);
+  const parentTax = parent && isTaxKind(parent.tax_kind) ? TAX_KIND_LABELS[parent.tax_kind] : null;
+  const taxItems = [
+    { value: NONE, label: parent ? (parentTax ? `跟上層（${parentTax}）` : "跟上層（不算）") : "不算" },
+    ...TAX_KINDS.map((k) => ({ value: k, label: TAX_KIND_LABELS[k] })),
+  ];
+
   const onSubmit = async (values: FormValues) => {
     try {
       await save.mutateAsync({
@@ -88,6 +99,7 @@ export function CategoryDialog({
         color: values.color,
         parentId: values.parentId === NONE ? null : values.parentId,
         monthlyBudget: type === "expense" ? (values.budget === "" ? null : Number(values.budget)) : undefined,
+        taxKind: type === "expense" ? (isTaxKind(values.taxKind) ? values.taxKind : null) : undefined,
       });
       toast.success(category ? "已更新類別" : "已新增類別");
       onOpenChange(false);
@@ -158,6 +170,33 @@ export function CategoryDialog({
 
           {type === "expense" && (
             <Field
+              label="報稅項目"
+              htmlFor="category-tax"
+              hint="設了之後，這個類別記的支出都會算進報表頁的「報稅」清單；單筆可以在記帳時改。"
+            >
+              <Controller
+                control={form.control}
+                name="taxKind"
+                render={({ field }) => (
+                  <Select value={field.value} items={taxItems} onValueChange={(value) => field.onChange(value as string)}>
+                    <SelectTrigger id="category-tax" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {taxItems.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              />
+            </Field>
+          )}
+
+          {type === "expense" && (
+            <Field
               label="每月基準線"
               htmlFor="category-budget"
               hint="花過頭警示的尺：照目前速度整月會超過 30% 就提醒。留空代表不設；子類別可以各自設。"
@@ -189,7 +228,8 @@ function initialValues(category: Account | undefined, type: "revenue" | "expense
       icon: category.icon ?? DEFAULT_BY_TYPE[type].icon,
       color: category.color ?? DEFAULT_BY_TYPE[type].color,
       budget: category.monthly_budget === null ? "" : String(category.monthly_budget),
+      taxKind: isTaxKind(category.tax_kind) ? category.tax_kind : NONE,
     };
   }
-  return { name: "", parentId: defaultParentId ?? NONE, budget: "", ...DEFAULT_BY_TYPE[type] };
+  return { name: "", parentId: defaultParentId ?? NONE, budget: "", taxKind: NONE, ...DEFAULT_BY_TYPE[type] };
 }

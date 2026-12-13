@@ -3,6 +3,7 @@
 import { ArrowLeftRight, Copy, EllipsisVertical, Pencil, Trash } from "lucide-react";
 import { cn } from "cn";
 import { AccountIcon } from "@/components/account-icon";
+import { TaxTag } from "@/components/entry/tax-tag";
 import { ReceiptList } from "@/components/journal/receipt-card";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -16,6 +17,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { dayLabel, type Entry } from "@/lib/ledger/entries";
 import { formatTWD } from "@/lib/ledger/format";
+import type { TaxKind } from "@/lib/ledger/tax-model";
 import type { Account } from "@/lib/ledger/types";
 
 export interface DayGroup {
@@ -50,10 +52,12 @@ interface EntryListProps {
   onEdit: (entry: Entry) => void;
   onCopy: (entry: Entry) => void;
   onDelete: (entry: Entry) => void;
+  /** 這筆算哪一項報稅（里程碑 11），算進的會有小標籤 */
+  taxKindOf?: (entry: Entry) => TaxKind | null;
 }
 
 /** 每一天一張卡：手寫日期、虛線分隔的交易列 */
-export function EntryList({ groups, accountsById, selectMode, selected, onToggle, onEdit, onCopy, onDelete }: EntryListProps) {
+export function EntryList({ groups, accountsById, selectMode, selected, onToggle, onEdit, onCopy, onDelete, taxKindOf }: EntryListProps) {
   return (
     <div className="grid gap-4">
       {groups.map((group) => (
@@ -73,6 +77,7 @@ export function EntryList({ groups, accountsById, selectMode, selected, onToggle
                   key={entry.id}
                   entry={entry}
                   accountsById={accountsById}
+                  taxKind={taxKindOf?.(entry) ?? null}
                   selectMode={selectMode}
                   selected={selected.has(entry.id)}
                   onToggle={() => onToggle(entry.id)}
@@ -92,6 +97,7 @@ export function EntryList({ groups, accountsById, selectMode, selected, onToggle
 interface EntryRowProps {
   entry: Entry;
   accountsById: Map<string, Account>;
+  taxKind: TaxKind | null;
   selectMode: boolean;
   selected: boolean;
   onToggle: () => void;
@@ -100,7 +106,7 @@ interface EntryRowProps {
   onDelete: () => void;
 }
 
-function EntryRow({ entry, accountsById, selectMode, selected, onToggle, onEdit, onCopy, onDelete }: EntryRowProps) {
+function EntryRow({ entry, accountsById, taxKind, selectMode, selected, onToggle, onEdit, onCopy, onDelete }: EntryRowProps) {
   const category = entry.category_id ? accountsById.get(entry.category_id) : undefined;
   const parent = category?.parent_id ? accountsById.get(category.parent_id) : undefined;
   const from = entry.from_account_id ? accountsById.get(entry.from_account_id) : undefined;
@@ -127,7 +133,7 @@ function EntryRow({ entry, accountsById, selectMode, selected, onToggle, onEdit,
         type="button"
         onClick={selectMode ? onToggle : onEdit}
         className="flex min-w-0 flex-1 items-center gap-3 rounded-xl text-left"
-        aria-label={`${title} ${amountText}`}
+        aria-label={`${title} ${amountText}${taxKind ? "・報稅" : ""}`}
       >
         {entry.kind === "transfer" ? (
           <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground" aria-hidden>
@@ -137,7 +143,10 @@ function EntryRow({ entry, accountsById, selectMode, selected, onToggle, onEdit,
           <AccountIcon icon={category?.icon} color={category?.color} />
         )}
         <span className="min-w-0 flex-1">
-          <span className="block truncate font-bold">{title}</span>
+          <span className="flex items-center gap-1.5">
+            <span className="truncate font-bold">{title}</span>
+            {taxKind && <TaxTag kind={taxKind} />}
+          </span>
           {subtitle && <span className="block truncate text-xs text-muted-foreground">{subtitle}</span>}
         </span>
         <span className={cn("shrink-0 text-sm font-bold tabular-nums", amountClass)}>{amountText}</span>

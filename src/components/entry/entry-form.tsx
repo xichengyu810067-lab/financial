@@ -19,11 +19,14 @@ import { useGoalStatuses } from "@/lib/ledger/goals";
 import { todayISO, yesterdayISO } from "@/lib/ledger/format";
 import type { Line } from "@/lib/ledger/posting";
 import { readLastAccounts, writeLastAccounts } from "@/lib/ledger/preferences";
+import { useEntryTaxes } from "@/lib/ledger/tax";
+import type { TaxOverride } from "@/lib/ledger/tax-model";
 import { isBalanceAccount, type Account, type AccountBalance, type Ledger } from "@/lib/ledger/types";
 import { AccountSelect } from "./account-select";
 import { AmountInput } from "./amount-input";
 import { CategorySelect } from "./category-select";
 import { PostingPreview } from "./posting-preview";
+import { TaxFields, type TaxChoice } from "./tax-fields";
 
 interface EntryFormProps {
   ledger: Ledger;
@@ -81,6 +84,11 @@ export function EntryForm({ ledger, accounts, balances, mode, entry, onDone }: E
   const [error, setError] = useState<string>();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const amountRef = useRef<HTMLInputElement>(null);
+  // 報稅（里程碑 11）：null＝還沒動過，存檔時不改；編輯、複製時先顯示原本那筆的設定
+  const [taxChoice, setTaxChoice] = useState<TaxChoice | null>(null);
+  const { data: entryTaxes } = useEntryTaxes(ledger.id);
+  const existingTax = entry && mode !== "new" ? entryTaxes?.get(entry.id) : undefined;
+  const shownTax: TaxChoice = taxChoice ?? { kind: existingTax?.kind ?? null, personId: existingTax?.person_id ?? null };
   const save = useSaveEntry();
   const remove = useDeleteEntries();
   const feedback = useFeedback();
@@ -152,6 +160,14 @@ export function EntryForm({ ledger, accounts, balances, mode, entry, onDone }: E
     return null;
   };
 
+  /** 要寫的報稅設定：不是支出時清掉舊的；有動過照動過的；複製時帶上原本那筆的 */
+  const taxToSave = (): { kind: TaxOverride | null; personId: string | null } | undefined => {
+    if (form.kind !== "expense") return mode === "edit" && existingTax ? { kind: null, personId: null } : undefined;
+    if (taxChoice) return taxChoice;
+    if (mode === "copy" && existingTax) return shownTax;
+    return undefined;
+  };
+
   const submit = async (andNew: boolean) => {
     setSubmitted(true);
     const problem = validate();
@@ -172,6 +188,7 @@ export function EntryForm({ ledger, accounts, balances, mode, entry, onDone }: E
         categoryId: form.categoryId || null,
         memo: form.memo,
         accountsById,
+        tax: taxToSave(),
       });
       writeLastAccounts(
         ledger.id,
@@ -207,6 +224,7 @@ export function EntryForm({ ledger, accounts, balances, mode, entry, onDone }: E
       );
       if (andNew) {
         setForm((f) => ({ ...f, amount: "", categoryId: "", memo: "" }));
+        setTaxChoice(null);
         setSubmitted(false);
         amountRef.current?.focus();
       } else {
@@ -309,6 +327,10 @@ export function EntryForm({ ledger, accounts, balances, mode, entry, onDone }: E
         <Field label="類別" htmlFor="entry-category">
           <CategorySelect id="entry-category" categories={categories} value={form.categoryId} onChange={(id) => patch({ categoryId: id })} />
         </Field>
+      )}
+
+      {form.kind === "expense" && (
+        <TaxFields ledgerId={ledger.id} categoryId={form.categoryId} accountsById={accountsById} value={shownTax} onChange={setTaxChoice} />
       )}
 
       <Field label="備註" htmlFor="entry-memo" hint="選填，最多 100 字">

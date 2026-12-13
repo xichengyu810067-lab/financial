@@ -112,6 +112,8 @@ export interface SaveAccountInput {
   openingAmount?: number;
   /** 費用類別的每月基準線；undefined 代表不更動，null 代表清除 */
   monthlyBudget?: number | null;
+  /** 費用類別的報稅項目（里程碑 11）；undefined 代表不更動，null 代表不設（子類別跟上層） */
+  taxKind?: string | null;
 }
 
 export function useSaveAccount() {
@@ -127,6 +129,7 @@ export function useSaveAccount() {
         color: input.color ?? null,
         parent_id: input.parentId ?? null,
         ...(input.monthlyBudget !== undefined ? { monthly_budget: input.monthlyBudget } : {}),
+        ...(input.taxKind !== undefined ? { tax_kind: input.taxKind } : {}),
       };
       let id = input.id;
       if (id) {

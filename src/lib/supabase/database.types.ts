@@ -8,14 +8,14 @@ export type Database = {
           Tables: {
             "accounts": {
                   Row: {
-                    "color": string | null,"created_at": string,"icon": string | null,"id": string,"is_archived": boolean,"is_system": boolean,"ledger_id": string,"monthly_budget": number | null,"name": string,"parent_id": string | null,"sort_order": number,"subtype": string | null,"type": Database["public"]['Enums']["account_type"]
+                    "color": string | null,"created_at": string,"icon": string | null,"id": string,"is_archived": boolean,"is_system": boolean,"ledger_id": string,"monthly_budget": number | null,"name": string,"parent_id": string | null,"sort_order": number,"subtype": string | null,"tax_kind": string | null,"type": Database["public"]['Enums']["account_type"]
                   }
                   ComputedFields: never
                   Insert: {
-                    "color"?: string | null,"created_at"?: string,"icon"?: string | null,"id"?: string,"is_archived"?: boolean,"is_system"?: boolean,"ledger_id": string,"monthly_budget"?: number | null,"name": string,"parent_id"?: string | null,"sort_order"?: number,"subtype"?: string | null,"type": Database["public"]['Enums']["account_type"]
+                    "color"?: string | null,"created_at"?: string,"icon"?: string | null,"id"?: string,"is_archived"?: boolean,"is_system"?: boolean,"ledger_id": string,"monthly_budget"?: number | null,"name": string,"parent_id"?: string | null,"sort_order"?: number,"subtype"?: string | null,"tax_kind"?: string | null,"type": Database["public"]['Enums']["account_type"]
                   }
                   Update: {
-                    "color"?: string | null,"created_at"?: string,"icon"?: string | null,"id"?: string,"is_archived"?: boolean,"is_system"?: boolean,"ledger_id"?: string,"monthly_budget"?: number | null,"name"?: string,"parent_id"?: string | null,"sort_order"?: number,"subtype"?: string | null,"type"?: Database["public"]['Enums']["account_type"]
+                    "color"?: string | null,"created_at"?: string,"icon"?: string | null,"id"?: string,"is_archived"?: boolean,"is_system"?: boolean,"ledger_id"?: string,"monthly_budget"?: number | null,"name"?: string,"parent_id"?: string | null,"sort_order"?: number,"subtype"?: string | null,"tax_kind"?: string | null,"type"?: Database["public"]['Enums']["account_type"]
                   }
                   Relationships: [
                     {
@@ -127,6 +127,34 @@ isOneToOne: false
       referencedRelation: "ledgers"
       referencedColumns: ["id"]
     }
+                  ]
+                },"entry_tax": {
+                  Row: {
+                    "entry_id": string,"kind": string | null,"ledger_id": string,"person_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "entry_id": string,"kind"?: string | null,"ledger_id": string,"person_id"?: string | null
+                  }
+                  Update: {
+                    "entry_id"?: string,"kind"?: string | null,"ledger_id"?: string,"person_id"?: string | null
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"tax_people": {
+                  Row: {
+                    "created_at": string,"id": string,"ledger_id": string,"name": string,"relation": string,"sort_order": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"id"?: string,"ledger_id": string,"name": string,"relation": string,"sort_order"?: number
+                  }
+                  Update: {
+                    "created_at"?: string,"id"?: string,"ledger_id"?: string,"name"?: string,"relation"?: string,"sort_order"?: number
+                  }
+                  Relationships: [
+                    
                   ]
                 },"entries": {
                   Row: {

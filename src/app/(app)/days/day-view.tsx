@@ -19,6 +19,8 @@ import { dayLabel, monthRange } from "@/lib/ledger/entries";
 import { formatTWD, todayISO } from "@/lib/ledger/format";
 import { addDays, dayOfYear, daysInYear, weekdayShort } from "@/lib/ledger/period";
 import { useAccounts, useLedger, useProfile } from "@/lib/ledger/queries";
+import { useEntryTaxes } from "@/lib/ledger/tax";
+import { effectiveTaxKind } from "@/lib/ledger/tax-model";
 import { round2 } from "@/lib/ledger/report-model";
 import { useEntriesInRange, useNetWorthAt } from "@/lib/ledger/reports";
 import { TodayReviewCard } from "../months/month-review-card";
@@ -60,6 +62,7 @@ export function DayView({ date: dateParam }: DayViewProps) {
   const { openNew, openEdit } = useEntrySheet();
 
   const entriesQuery = useEntriesInRange(ledgerId, date, date);
+  const { data: entryTaxes } = useEntryTaxes(ledgerId);
   const weekQuery = useDailySummary(ledgerId, lastWeek, date);
   const monthQuery = useDailySummary(ledgerId, monthStart, monthEnd);
   const statsQuery = useCategoryStats(ledgerId, date);
@@ -250,7 +253,13 @@ export function DayView({ date: dateParam }: DayViewProps) {
         ) : (
           <ReceiptList>
             {entries.map((entry) => (
-              <EntryRow key={entry.id} entry={entry} accountsById={accountsById} onSelect={() => openEdit(entry)} />
+              <EntryRow
+                key={entry.id}
+                entry={entry}
+                accountsById={accountsById}
+                onSelect={() => openEdit(entry)}
+                taxKind={effectiveTaxKind(entry, entryTaxes?.get(entry.id), accountsById)}
+              />
             ))}
           </ReceiptList>
         )}

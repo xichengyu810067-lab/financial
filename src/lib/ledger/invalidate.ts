@@ -24,7 +24,9 @@ export type WriteKind =
   /** 固定支出 */
   | "recurring"
   /** 自動分類規則 */
-  | "categoryRule";
+  | "categoryRule"
+  /** 報稅對象（配偶、家人） */
+  | "taxPerson";
 
 /** 交易一變，餘額、期初、報表、交易列表都要重算 */
 const entryData = (ledgerId: string): QueryKey[] => [
@@ -55,6 +57,8 @@ export function affectedKeys(kind: WriteKind, ledgerId: string): QueryKey[] {
       return [keys.inbox.all(ledgerId)];
     case "categoryRule":
       return [keys.inbox.rules(ledgerId)];
+    case "taxPerson":
+      return [keys.taxPeople(ledgerId)];
   }
 }
 
