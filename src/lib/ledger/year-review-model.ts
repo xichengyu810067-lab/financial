@@ -1,4 +1,5 @@
 import type { Entry } from "./entries";
+import { formatTWD } from "./format";
 import { daysInYear, dayOfYear } from "./period";
 import { isZero, round2, type IncomeStatement } from "./report-model";
 import { REVIEW_DAYS, topExpenses, type ReviewPick } from "./review-model";
@@ -166,4 +167,18 @@ export function resolveCardOrder(saved: readonly string[] | null | undefined, re
     YEAR_REVIEW_CARDS.every((key) => saved.includes(key));
   const order = valid ? (saved as YearCardKey[]) : [...YEAR_REVIEW_CARDS];
   return isZero(review.total) ? order.filter((key) => key !== "top" && key !== "categories") : order;
+}
+
+/** 相簿底下那一行（畫面與存成的圖片共用）：全年、存下或多花、記了幾天 */
+export function albumSummaryParts(review: Pick<YearReview, "total" | "saved" | "daysRecorded">): string[] {
+  return [
+    `全年 ${formatTWD(review.total)}`,
+    review.saved < 0 ? `多花 ${formatTWD(-review.saved)}` : `存下 ${formatTWD(review.saved)}`,
+    `記了 ${review.daysRecorded} 天`,
+  ];
+}
+
+/** 存成圖片的檔名 */
+export function yearImageFileName(year: number): string {
+  return `年度回顧-${year}.png`;
 }

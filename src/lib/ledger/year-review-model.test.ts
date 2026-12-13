@@ -3,10 +3,12 @@ import type { Entry } from "./entries";
 import { buildIncomeStatement, type IncomeRow } from "./report-model";
 import type { Account } from "./types";
 import {
+  albumSummaryParts,
   buildYearReview,
   hasYearReview,
   resolveCardOrder,
   YEAR_REVIEW_CARDS,
+  yearImageFileName,
   yearReviewFor,
 } from "./year-review-model";
 
@@ -214,5 +216,16 @@ describe("卡片順序", () => {
 
   it("這一年沒有支出時拿掉最貴三筆與錢主要花在", () => {
     expect(resolveCardOrder(null, { total: 0 })).toEqual(["total", "saved", "album"]);
+  });
+});
+
+describe("相簿底下那一行與圖片檔名", () => {
+  it("存下為正寫存下，為負寫多花", () => {
+    expect(albumSummaryParts({ total: 186420, saved: 52300, daysRecorded: 212 })).toEqual(["全年 $186,420", "存下 $52,300", "記了 212 天"]);
+    expect(albumSummaryParts({ total: 1500, saved: -500, daysRecorded: 3 })).toEqual(["全年 $1,500", "多花 $500", "記了 3 天"]);
+  });
+
+  it("檔名帶年份", () => {
+    expect(yearImageFileName(2027)).toBe("年度回顧-2027.png");
   });
 });
