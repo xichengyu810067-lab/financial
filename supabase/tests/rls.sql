@@ -466,7 +466,7 @@ begin
     ['23514', format('insert into public.tax_people (ledger_id, name, relation) values (%L, %L, %L)', l2, '自己', 'self')],
     ['23514', format('insert into public.tax_people (ledger_id, name, relation) values (%L, %L, %L)', l2, repeat('名', 21), 'family')],
     ['54000', format('insert into public.tax_people (ledger_id, name, relation) select %L, %L || i, %L from generate_series(1, 20) i', l2, '家人', 'family')],
-    ['23514', format('update public.entry_tax set kind = null, person_id = null where entry_id = %L', e2)],
+    ['23514', format('update public.entry_tax set kind = null, person_id = null, receipt_path = null where entry_id = %L', e2)],
     ['23514', format('update public.entry_tax set kind = %L where entry_id = %L', 'rent', e2)],
     ['23514', format('insert into public.entry_tax (entry_id, ledger_id, kind) values (%L, %L, %L)', e1, l2, 'medical')],
     ['42501|23514', format('insert into public.entry_tax (entry_id, ledger_id, kind) values (%L, %L, %L)', e2, l1, 'medical')],
