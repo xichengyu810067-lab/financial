@@ -39,5 +39,7 @@ export const keys = {
     pending: (ledgerId: string) => ["inbox", ledgerId, "pending"] as const,
     recurring: (ledgerId: string) => ["inbox", ledgerId, "recurring"] as const,
     rules: (ledgerId: string) => ["inbox", ledgerId, "rules"] as const,
+    /** 從待確認匣確認入帳的固定支出交易 id（回顧卡的最大三筆要排除） */
+    recurringEntries: (ledgerId: string) => ["inbox", ledgerId, "recurring-entries"] as const,
   },
 };

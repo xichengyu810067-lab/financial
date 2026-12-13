@@ -13,10 +13,10 @@ import type { Activity, BalanceRow, CashFlowRow, IncomeRow } from "./report-mode
  * 切換期間時先顯示上一個期間的資料（keepPreviousData），避免整頁閃骨架。
  */
 
-export function useIncomeStatement(ledgerId: string | undefined, from: string, to: string) {
+export function useIncomeStatement(ledgerId: string | undefined, from: string, to: string, enabled = true) {
   return useQuery({
     queryKey: keys.reports.income(ledgerId ?? "", from, to),
-    enabled: Boolean(ledgerId),
+    enabled: Boolean(ledgerId) && enabled,
     placeholderData: keepPreviousData,
     queryFn: async (): Promise<IncomeRow[]> => {
       const supabase = createClient();

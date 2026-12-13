@@ -30,3 +30,22 @@ export function writeLastAccounts(ledgerId: string, patch: LastAccounts): void {
     // ignore
   }
 }
+
+/** 今天這一頁收起過的回顧卡月份（YYYY-MM）；只記最後一次，下個月的卡不受影響 */
+const REVIEW_KEY_PREFIX = "financial:review-dismissed:";
+
+export function readDismissedReview(ledgerId: string): string | null {
+  try {
+    return window.localStorage.getItem(REVIEW_KEY_PREFIX + ledgerId);
+  } catch {
+    return null;
+  }
+}
+
+export function writeDismissedReview(ledgerId: string, month: string): void {
+  try {
+    window.localStorage.setItem(REVIEW_KEY_PREFIX + ledgerId, month);
+  } catch {
+    // ignore
+  }
+}

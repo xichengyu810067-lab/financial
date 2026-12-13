@@ -21,6 +21,7 @@ import { addDays, dayOfYear, daysInYear, weekdayShort } from "@/lib/ledger/perio
 import { useAccounts, useLedger, useProfile } from "@/lib/ledger/queries";
 import { round2 } from "@/lib/ledger/report-model";
 import { useEntriesInRange, useNetWorthAt } from "@/lib/ledger/reports";
+import { TodayReviewCard } from "../months/month-review-card";
 import { AlertsCard } from "./alerts-card";
 import { BudgetCard } from "./budget-card";
 import { DayCalendar } from "./day-calendar";
@@ -180,6 +181,8 @@ export function DayView({ date: dateParam }: DayViewProps) {
       </header>
 
       {isToday && <InboxBanner ledgerId={ledger.id} />}
+
+      {isToday && <TodayReviewCard ledgerId={ledger.id} today={today} accounts={accounts} />}
 
       <section aria-label="今日收支" className="grid gap-3 sm:grid-cols-3">
         <StatCard
