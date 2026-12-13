@@ -128,34 +128,6 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
-                },"entry_tax": {
-                  Row: {
-                    "entry_id": string,"kind": string | null,"ledger_id": string,"person_id": string | null
-                  }
-                  ComputedFields: never
-                  Insert: {
-                    "entry_id": string,"kind"?: string | null,"ledger_id": string,"person_id"?: string | null
-                  }
-                  Update: {
-                    "entry_id"?: string,"kind"?: string | null,"ledger_id"?: string,"person_id"?: string | null
-                  }
-                  Relationships: [
-                    
-                  ]
-                },"tax_people": {
-                  Row: {
-                    "created_at": string,"id": string,"ledger_id": string,"name": string,"relation": string,"sort_order": number
-                  }
-                  ComputedFields: never
-                  Insert: {
-                    "created_at"?: string,"id"?: string,"ledger_id": string,"name": string,"relation": string,"sort_order"?: number
-                  }
-                  Update: {
-                    "created_at"?: string,"id"?: string,"ledger_id"?: string,"name"?: string,"relation"?: string,"sort_order"?: number
-                  }
-                  Relationships: [
-                    
-                  ]
                 },"entries": {
                   Row: {
                     "amount": number,"category_id": string | null,"created_at": string,"created_by": string,"entry_date": string,"from_account_id": string | null,"id": string,"invoice_no": string | null,"kind": Database["public"]['Enums']["entry_kind"],"ledger_id": string,"memo": string | null,"to_account_id": string | null,"updated_at": string
@@ -247,6 +219,38 @@ isOneToOne: false
       columns: ["ledger_id"]
 isOneToOne: false
       referencedRelation: "ledgers"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"entry_tax": {
+                  Row: {
+                    "entry_id": string,"kind": string | null,"ledger_id": string,"person_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "entry_id": string,"kind"?: string | null,"ledger_id": string,"person_id"?: string | null
+                  }
+                  Update: {
+                    "entry_id"?: string,"kind"?: string | null,"ledger_id"?: string,"person_id"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "entry_tax_entry_id_fkey"
+      columns: ["entry_id"]
+isOneToOne: true
+      referencedRelation: "entries"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "entry_tax_ledger_id_fkey"
+      columns: ["ledger_id"]
+isOneToOne: false
+      referencedRelation: "ledgers"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "entry_tax_person_id_fkey"
+      columns: ["person_id"]
+isOneToOne: false
+      referencedRelation: "tax_people"
       referencedColumns: ["id"]
     }
                   ]
@@ -495,6 +499,26 @@ isOneToOne: false
       columns: ["to_account_id"]
 isOneToOne: false
       referencedRelation: "accounts"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"tax_people": {
+                  Row: {
+                    "created_at": string,"id": string,"ledger_id": string,"name": string,"relation": string,"sort_order": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"id"?: string,"ledger_id": string,"name": string,"relation": string,"sort_order"?: number
+                  }
+                  Update: {
+                    "created_at"?: string,"id"?: string,"ledger_id"?: string,"name"?: string,"relation"?: string,"sort_order"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "tax_people_ledger_id_fkey"
+      columns: ["ledger_id"]
+isOneToOne: false
+      referencedRelation: "ledgers"
       referencedColumns: ["id"]
     }
                   ]

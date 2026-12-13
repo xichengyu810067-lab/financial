@@ -1328,9 +1328,12 @@ declare
   v_deposits jsonb := coalesce(p_data -> 'goal_deposits', '[]');
   v_recurring jsonb := coalesce(p_data -> 'recurring_rules', '[]');
   v_crules   jsonb := coalesce(p_data -> 'category_rules', '[]');
+  v_people   jsonb := coalesce(p_data -> 'tax_people', '[]');
+  v_etax     jsonb := coalesce(p_data -> 'entry_tax', '[]');
   v_acc_map  jsonb;
   v_ent_map  jsonb;
   v_goal_map jsonb;
+  v_people_map jsonb;
 begin
   if (select auth.uid()) is null then
     raise exception '需要登入' using errcode = '42501';
@@ -1344,7 +1347,8 @@ begin
   if jsonb_typeof(v_ledger) is distinct from 'object'
      or jsonb_typeof(v_accounts) <> 'array' or jsonb_typeof(v_entries) <> 'array' or jsonb_typeof(v_lines) <> 'array'
      or jsonb_typeof(v_budgets) <> 'array' or jsonb_typeof(v_goals) <> 'array' or jsonb_typeof(v_deposits) <> 'array'
-     or jsonb_typeof(v_recurring) <> 'array' or jsonb_typeof(v_crules) <> 'array' then
+     or jsonb_typeof(v_recurring) <> 'array' or jsonb_typeof(v_crules) <> 'array'
+     or jsonb_typeof(v_people) <> 'array' or jsonb_typeof(v_etax) <> 'array' then
     raise exception '備份檔格式不正確' using errcode = '22023';
   end if;
 
@@ -1352,10 +1356,13 @@ begin
   select coalesce(jsonb_object_agg(a ->> 'id', gen_random_uuid()), '{}') into v_acc_map from jsonb_array_elements(v_accounts) a;
   select coalesce(jsonb_object_agg(e ->> 'id', gen_random_uuid()), '{}') into v_ent_map from jsonb_array_elements(v_entries) e;
   select coalesce(jsonb_object_agg(g ->> 'id', gen_random_uuid()), '{}') into v_goal_map from jsonb_array_elements(v_goals) g;
+  select coalesce(jsonb_object_agg(p ->> 'id', gen_random_uuid()), '{}') into v_people_map from jsonb_array_elements(v_people) p;
 
   if jsonb_array_length(v_accounts) <> (select count(*) from jsonb_object_keys(v_acc_map))
      or jsonb_array_length(v_entries) <> (select count(*) from jsonb_object_keys(v_ent_map))
-     or jsonb_array_length(v_goals) <> (select count(*) from jsonb_object_keys(v_goal_map)) then
+     or jsonb_array_length(v_goals) <> (select count(*) from jsonb_object_keys(v_goal_map))
+     or jsonb_array_length(v_people) <> (select count(*) from jsonb_object_keys(v_people_map))
+     or jsonb_array_length(v_etax) <> (select count(distinct x ->> 'entry_id') from jsonb_array_elements(v_etax) x) then
     raise exception '備份檔裡有重複或缺少的 id' using errcode = '22023';
   end if;
 
@@ -1376,7 +1383,10 @@ begin
                     or (r ->> 'category_id' is not null and not v_acc_map ? (r ->> 'category_id')))
      or exists (select 1 from jsonb_array_elements(v_crules) c
                  where not v_acc_map ? coalesce(c ->> 'category_id', '')
-                    or (c ->> 'account_id' is not null and not v_acc_map ? (c ->> 'account_id'))) then
+                    or (c ->> 'account_id' is not null and not v_acc_map ? (c ->> 'account_id')))
+     or exists (select 1 from jsonb_array_elements(v_etax) x
+                 where not v_ent_map ? coalesce(x ->> 'entry_id', '')
+                    or (x ->> 'person_id' is not null and not v_people_map ? (x ->> 'person_id'))) then
     raise exception '備份檔的參照不完整（有交易、預算或目標指到不存在的科目）' using errcode = '22023';
   end if;
 
@@ -1392,6 +1402,7 @@ begin
   delete from public.goals where ledger_id = p_ledger;
   delete from public.budgets where ledger_id = p_ledger;
   delete from public.entries where ledger_id = p_ledger;
+  delete from public.tax_people where ledger_id = p_ledger;
   delete from public.accounts where ledger_id = p_ledger and parent_id is not null;
   delete from public.accounts where ledger_id = p_ledger;
 
@@ -1405,17 +1416,17 @@ begin
    where id = p_ledger;
 
   -- 科目：先父後子
-  insert into public.accounts (id, ledger_id, name, type, subtype, icon, color, is_system, is_archived, sort_order, parent_id, monthly_budget, created_at)
+  insert into public.accounts (id, ledger_id, name, type, subtype, icon, color, is_system, is_archived, sort_order, parent_id, monthly_budget, tax_kind, created_at)
   select (v_acc_map ->> (a ->> 'id'))::uuid, p_ledger, a ->> 'name', (a ->> 'type')::public.account_type, a ->> 'subtype', a ->> 'icon', a ->> 'color',
          coalesce((a ->> 'is_system')::boolean, false), coalesce((a ->> 'is_archived')::boolean, false), coalesce((a ->> 'sort_order')::integer, 0),
-         null, (a ->> 'monthly_budget')::numeric, coalesce((a ->> 'created_at')::timestamptz, now())
+         null, (a ->> 'monthly_budget')::numeric, a ->> 'tax_kind', coalesce((a ->> 'created_at')::timestamptz, now())
     from jsonb_array_elements(v_accounts) a
    where a ->> 'parent_id' is null;
 
-  insert into public.accounts (id, ledger_id, name, type, subtype, icon, color, is_system, is_archived, sort_order, parent_id, monthly_budget, created_at)
+  insert into public.accounts (id, ledger_id, name, type, subtype, icon, color, is_system, is_archived, sort_order, parent_id, monthly_budget, tax_kind, created_at)
   select (v_acc_map ->> (a ->> 'id'))::uuid, p_ledger, a ->> 'name', (a ->> 'type')::public.account_type, a ->> 'subtype', a ->> 'icon', a ->> 'color',
          coalesce((a ->> 'is_system')::boolean, false), coalesce((a ->> 'is_archived')::boolean, false), coalesce((a ->> 'sort_order')::integer, 0),
-         (v_acc_map ->> (a ->> 'parent_id'))::uuid, (a ->> 'monthly_budget')::numeric, coalesce((a ->> 'created_at')::timestamptz, now())
+         (v_acc_map ->> (a ->> 'parent_id'))::uuid, (a ->> 'monthly_budget')::numeric, a ->> 'tax_kind', coalesce((a ->> 'created_at')::timestamptz, now())
     from jsonb_array_elements(v_accounts) a
    where a ->> 'parent_id' is not null;
 
@@ -1432,6 +1443,16 @@ begin
   select (v_ent_map ->> (l ->> 'entry_id'))::uuid, p_ledger, (v_acc_map ->> (l ->> 'account_id'))::uuid,
          coalesce((l ->> 'debit')::numeric, 0), coalesce((l ->> 'credit')::numeric, 0)
     from jsonb_array_elements(v_lines) l;
+
+  -- 報稅對象與每筆的報稅設定（里程碑 11；舊備份沒有這兩項就是空的）
+  insert into public.tax_people (id, ledger_id, name, relation, sort_order, created_at)
+  select (v_people_map ->> (p ->> 'id'))::uuid, p_ledger, p ->> 'name', p ->> 'relation',
+         coalesce((p ->> 'sort_order')::integer, 0), coalesce((p ->> 'created_at')::timestamptz, now())
+    from jsonb_array_elements(v_people) p;
+
+  insert into public.entry_tax (entry_id, ledger_id, kind, person_id)
+  select (v_ent_map ->> (x ->> 'entry_id'))::uuid, p_ledger, x ->> 'kind', (v_people_map ->> (x ->> 'person_id'))::uuid
+    from jsonb_array_elements(v_etax) x;
 
   -- 預算、目標、存入
   insert into public.budgets (ledger_id, category_id, month, amount, created_at)
@@ -1472,7 +1493,9 @@ begin
     'goals', jsonb_array_length(v_goals),
     'goal_deposits', jsonb_array_length(v_deposits),
     'recurring_rules', jsonb_array_length(v_recurring),
-    'category_rules', jsonb_array_length(v_crules)
+    'category_rules', jsonb_array_length(v_crules),
+    'tax_people', jsonb_array_length(v_people),
+    'entry_tax', jsonb_array_length(v_etax)
   );
 end;
 $$;
@@ -1560,32 +1583,32 @@ begin
   values (p_owner, coalesce(nullif(trim(p_name), ''), '我的帳本'))
   returning id into v_ledger_id;
 
-  insert into public.accounts (ledger_id, name, type, subtype, icon, color, is_system, sort_order) values
+  insert into public.accounts (ledger_id, name, type, subtype, icon, color, is_system, sort_order, tax_kind) values
     -- 資產（帳戶）
-    (v_ledger_id, '現金',     'asset',     'cash',            'banknote',       'emerald', false, 10),
-    (v_ledger_id, '銀行存款', 'asset',     'bank',            'landmark',       'sky',     false, 20),
-    (v_ledger_id, '電子支付', 'asset',     'ewallet',         'smartphone',     'violet',  false, 30),
-    (v_ledger_id, '投資',     'asset',     'investment',      'trending-up',    'amber',   false, 40),
+    (v_ledger_id, '現金',     'asset',     'cash',            'banknote',       'emerald', false, 10,  null),
+    (v_ledger_id, '銀行存款', 'asset',     'bank',            'landmark',       'sky',     false, 20,  null),
+    (v_ledger_id, '電子支付', 'asset',     'ewallet',         'smartphone',     'violet',  false, 30,  null),
+    (v_ledger_id, '投資',     'asset',     'investment',      'trending-up',    'amber',   false, 40,  null),
     -- 負債（帳戶）
-    (v_ledger_id, '信用卡',   'liability', 'credit_card',     'credit-card',    'rose',    false, 50),
+    (v_ledger_id, '信用卡',   'liability', 'credit_card',     'credit-card',    'rose',    false, 50,  null),
     -- 權益（系統）
-    (v_ledger_id, '期初餘額', 'equity',    'opening_balance', null,             null,      true,  60),
+    (v_ledger_id, '期初餘額', 'equity',    'opening_balance', null,             null,      true,  60,  null),
     -- 收入（類別）
-    (v_ledger_id, '薪資',     'revenue',   null, 'briefcase',      'emerald', false, 100),
-    (v_ledger_id, '獎金',     'revenue',   null, 'gift',           'amber',   false, 110),
-    (v_ledger_id, '投資收益', 'revenue',   null, 'trending-up',    'sky',     false, 120),
-    (v_ledger_id, '其他收入', 'revenue',   null, 'circle-plus',    'slate',   false, 190),
+    (v_ledger_id, '薪資',     'revenue',   null, 'briefcase',      'emerald', false, 100, null),
+    (v_ledger_id, '獎金',     'revenue',   null, 'gift',           'amber',   false, 110, null),
+    (v_ledger_id, '投資收益', 'revenue',   null, 'trending-up',    'sky',     false, 120, null),
+    (v_ledger_id, '其他收入', 'revenue',   null, 'circle-plus',    'slate',   false, 190, null),
     -- 費用（類別）
-    (v_ledger_id, '飲食',     'expense',   null, 'utensils',       'orange',  false, 200),
-    (v_ledger_id, '交通',     'expense',   null, 'bus',            'sky',     false, 210),
-    (v_ledger_id, '居住',     'expense',   null, 'house',          'amber',   false, 220),
-    (v_ledger_id, '水電網路', 'expense',   null, 'zap',            'yellow',  false, 230),
-    (v_ledger_id, '購物',     'expense',   null, 'shopping-bag',   'pink',    false, 240),
-    (v_ledger_id, '娛樂',     'expense',   null, 'gamepad-2',      'violet',  false, 250),
-    (v_ledger_id, '醫療',     'expense',   null, 'heart-pulse',    'rose',    false, 260),
-    (v_ledger_id, '教育',     'expense',   null, 'graduation-cap', 'indigo',  false, 270),
-    (v_ledger_id, '保險',     'expense',   null, 'shield',         'teal',    false, 280),
-    (v_ledger_id, '其他支出', 'expense',   null, 'ellipsis',       'slate',   false, 290);
+    (v_ledger_id, '飲食',     'expense',   null, 'utensils',       'orange',  false, 200, null),
+    (v_ledger_id, '交通',     'expense',   null, 'bus',            'sky',     false, 210, null),
+    (v_ledger_id, '居住',     'expense',   null, 'house',          'amber',   false, 220, null),
+    (v_ledger_id, '水電網路', 'expense',   null, 'zap',            'yellow',  false, 230, null),
+    (v_ledger_id, '購物',     'expense',   null, 'shopping-bag',   'pink',    false, 240, null),
+    (v_ledger_id, '娛樂',     'expense',   null, 'gamepad-2',      'violet',  false, 250, null),
+    (v_ledger_id, '醫療',     'expense',   null, 'heart-pulse',    'rose',    false, 260, 'medical'),
+    (v_ledger_id, '教育',     'expense',   null, 'graduation-cap', 'indigo',  false, 270, null),
+    (v_ledger_id, '保險',     'expense',   null, 'shield',         'teal',    false, 280, 'insurance'),
+    (v_ledger_id, '其他支出', 'expense',   null, 'ellipsis',       'slate',   false, 290, null);
 
   return v_ledger_id;
 end;
@@ -1807,6 +1830,26 @@ $$;
 ALTER FUNCTION "public"."validate_category_rule"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."validate_entry_tax"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  if not exists (select 1 from public.entries e where e.id = new.entry_id and e.ledger_id = new.ledger_id) then
+    raise exception '這筆交易不屬於這本帳本' using errcode = '23514';
+  end if;
+  if new.person_id is not null
+     and not exists (select 1 from public.tax_people p where p.id = new.person_id and p.ledger_id = new.ledger_id) then
+    raise exception '報稅對象不屬於這本帳本' using errcode = '23514';
+  end if;
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."validate_entry_tax"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."validate_goal_account"() RETURNS "trigger"
     LANGUAGE "plpgsql"
     SET "search_path" TO ''
@@ -1949,12 +1992,14 @@ CREATE TABLE IF NOT EXISTS "public"."accounts" (
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "parent_id" "uuid",
     "monthly_budget" numeric(14,2),
+    "tax_kind" "text",
     CONSTRAINT "accounts_color_length" CHECK ((("color" IS NULL) OR ("char_length"("color") <= 30))),
     CONSTRAINT "accounts_icon_length" CHECK ((("icon" IS NULL) OR ("char_length"("icon") <= 40))),
     CONSTRAINT "accounts_monthly_budget_check" CHECK ((("monthly_budget" IS NULL) OR ("monthly_budget" >= (0)::numeric))),
     CONSTRAINT "accounts_name_length" CHECK ((("char_length"(TRIM(BOTH FROM "name")) >= 1) AND ("char_length"(TRIM(BOTH FROM "name")) <= 50))),
     CONSTRAINT "accounts_subtype_length" CHECK ((("subtype" IS NULL) OR ("char_length"("subtype") <= 30))),
-    CONSTRAINT "accounts_system_is_equity" CHECK (((NOT "is_system") OR ("type" = 'equity'::"public"."account_type")))
+    CONSTRAINT "accounts_system_is_equity" CHECK (((NOT "is_system") OR ("type" = 'equity'::"public"."account_type"))),
+    CONSTRAINT "accounts_tax_kind_check" CHECK ((("tax_kind" IS NULL) OR (("type" = 'expense'::"public"."account_type") AND ("tax_kind" = ANY (ARRAY['medical'::"text", 'insurance'::"text", 'nhi'::"text", 'donation'::"text", 'mortgage_interest'::"text", 'disaster'::"text"])))))
 );
 
 
@@ -1970,6 +2015,10 @@ COMMENT ON COLUMN "public"."accounts"."parent_id" IS '父類別；只有收入�
 
 
 COMMENT ON COLUMN "public"."accounts"."monthly_budget" IS '費用類別的每月基準線（花過頭警示的尺）；null = 未設定';
+
+
+
+COMMENT ON COLUMN "public"."accounts"."tax_kind" IS '報稅項目（只有支出類別能設）：medical 醫藥及生育費、insurance 人身保險費、nhi 健保費、donation 捐贈、mortgage_interest 購屋借款利息、disaster 災害損失';
 
 
 
@@ -2075,6 +2124,23 @@ ALTER TABLE "public"."entry_lines" OWNER TO "postgres";
 
 
 COMMENT ON TABLE "public"."entry_lines" IS '分錄明細；同一 entry 的 Σdebit 必須等於 Σcredit';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."entry_tax" (
+    "entry_id" "uuid" NOT NULL,
+    "ledger_id" "uuid" NOT NULL,
+    "kind" "text",
+    "person_id" "uuid",
+    CONSTRAINT "entry_tax_kind_check" CHECK (("kind" = ANY (ARRAY['none'::"text", 'medical'::"text", 'insurance'::"text", 'nhi'::"text", 'donation'::"text", 'mortgage_interest'::"text", 'disaster'::"text"]))),
+    CONSTRAINT "entry_tax_not_empty" CHECK ((("kind" IS NOT NULL) OR ("person_id" IS NOT NULL)))
+);
+
+
+ALTER TABLE "public"."entry_tax" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."entry_tax" IS '每筆交易的報稅設定（里程碑 11）：kind 為空代表跟類別、none 代表不算；person_id 為空代表本人';
 
 
 
@@ -2261,6 +2327,25 @@ CREATE TABLE IF NOT EXISTS "public"."recurring_rules" (
 ALTER TABLE "public"."recurring_rules" OWNER TO "postgres";
 
 
+CREATE TABLE IF NOT EXISTS "public"."tax_people" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "ledger_id" "uuid" NOT NULL,
+    "name" "text" NOT NULL,
+    "relation" "text" NOT NULL,
+    "sort_order" integer DEFAULT 0 NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "tax_people_name_length" CHECK ((("char_length"(TRIM(BOTH FROM "name")) >= 1) AND ("char_length"(TRIM(BOTH FROM "name")) <= 20))),
+    CONSTRAINT "tax_people_relation_check" CHECK (("relation" = ANY (ARRAY['spouse'::"text", 'family'::"text"])))
+);
+
+
+ALTER TABLE "public"."tax_people" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."tax_people" IS '報稅對象（里程碑 11）：配偶與家人；本人不存列';
+
+
+
 ALTER TABLE ONLY "public"."accounts"
     ADD CONSTRAINT "accounts_ledger_parent_name_key" UNIQUE NULLS NOT DISTINCT ("ledger_id", "parent_id", "name");
 
@@ -2298,6 +2383,11 @@ ALTER TABLE ONLY "public"."entries"
 
 ALTER TABLE ONLY "public"."entry_lines"
     ADD CONSTRAINT "entry_lines_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."entry_tax"
+    ADD CONSTRAINT "entry_tax_pkey" PRIMARY KEY ("entry_id");
 
 
 
@@ -2356,6 +2446,11 @@ ALTER TABLE ONLY "public"."recurring_rules"
 
 
 
+ALTER TABLE ONLY "public"."tax_people"
+    ADD CONSTRAINT "tax_people_pkey" PRIMARY KEY ("id");
+
+
+
 CREATE INDEX "accounts_ledger_idx" ON "public"."accounts" USING "btree" ("ledger_id");
 
 
@@ -2392,6 +2487,14 @@ CREATE INDEX "entry_lines_ledger_account_idx" ON "public"."entry_lines" USING "b
 
 
 
+CREATE INDEX "entry_tax_ledger_idx" ON "public"."entry_tax" USING "btree" ("ledger_id");
+
+
+
+CREATE INDEX "entry_tax_person_idx" ON "public"."entry_tax" USING "btree" ("person_id") WHERE ("person_id" IS NOT NULL);
+
+
+
 CREATE INDEX "goal_deposits_goal_date_idx" ON "public"."goal_deposits" USING "btree" ("goal_id", "deposit_date");
 
 
@@ -2409,6 +2512,14 @@ CREATE INDEX "ledgers_owner_idx" ON "public"."ledgers" USING "btree" ("owner_id"
 
 
 CREATE INDEX "recurring_rules_due_idx" ON "public"."recurring_rules" USING "btree" ("ledger_id", "next_date") WHERE "is_active";
+
+
+
+CREATE INDEX "tax_people_ledger_idx" ON "public"."tax_people" USING "btree" ("ledger_id", "sort_order");
+
+
+
+CREATE UNIQUE INDEX "tax_people_one_spouse" ON "public"."tax_people" USING "btree" ("ledger_id") WHERE ("relation" = 'spouse'::"text");
 
 
 
@@ -2496,6 +2607,14 @@ CREATE OR REPLACE TRIGGER "entry_lines_row_cap" AFTER INSERT ON "public"."entry_
 
 
 
+CREATE OR REPLACE TRIGGER "entry_tax_row_cap" AFTER INSERT ON "public"."entry_tax" REFERENCING NEW TABLE AS "inserted" FOR EACH STATEMENT EXECUTE FUNCTION "public"."enforce_ledger_row_cap"('100000', '報稅設定');
+
+
+
+CREATE OR REPLACE TRIGGER "entry_tax_validate" BEFORE INSERT OR UPDATE ON "public"."entry_tax" FOR EACH ROW EXECUTE FUNCTION "public"."validate_entry_tax"();
+
+
+
 CREATE OR REPLACE TRIGGER "goal_deposits_row_cap" AFTER INSERT ON "public"."goal_deposits" REFERENCING NEW TABLE AS "inserted" FOR EACH STATEMENT EXECUTE FUNCTION "public"."enforce_ledger_row_cap"('10000', '存入紀錄');
 
 
@@ -2541,6 +2660,10 @@ CREATE OR REPLACE TRIGGER "recurring_rules_row_cap" AFTER INSERT ON "public"."re
 
 
 CREATE OR REPLACE TRIGGER "recurring_rules_validate" BEFORE INSERT OR UPDATE ON "public"."recurring_rules" FOR EACH ROW EXECUTE FUNCTION "public"."validate_recurring_rule"();
+
+
+
+CREATE OR REPLACE TRIGGER "tax_people_row_cap" AFTER INSERT ON "public"."tax_people" REFERENCING NEW TABLE AS "inserted" FOR EACH STATEMENT EXECUTE FUNCTION "public"."enforce_ledger_row_cap"('20', '報稅對象');
 
 
 
@@ -2616,6 +2739,21 @@ ALTER TABLE ONLY "public"."entry_lines"
 
 ALTER TABLE ONLY "public"."entry_lines"
     ADD CONSTRAINT "entry_lines_ledger_id_fkey" FOREIGN KEY ("ledger_id") REFERENCES "public"."ledgers"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."entry_tax"
+    ADD CONSTRAINT "entry_tax_entry_id_fkey" FOREIGN KEY ("entry_id") REFERENCES "public"."entries"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."entry_tax"
+    ADD CONSTRAINT "entry_tax_ledger_id_fkey" FOREIGN KEY ("ledger_id") REFERENCES "public"."ledgers"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."entry_tax"
+    ADD CONSTRAINT "entry_tax_person_id_fkey" FOREIGN KEY ("person_id") REFERENCES "public"."tax_people"("id") ON DELETE RESTRICT;
 
 
 
@@ -2709,6 +2847,11 @@ ALTER TABLE ONLY "public"."recurring_rules"
 
 
 
+ALTER TABLE ONLY "public"."tax_people"
+    ADD CONSTRAINT "tax_people_ledger_id_fkey" FOREIGN KEY ("ledger_id") REFERENCES "public"."ledgers"("id") ON DELETE CASCADE;
+
+
+
 ALTER TABLE "public"."accounts" ENABLE ROW LEVEL SECURITY;
 
 
@@ -2752,6 +2895,13 @@ ALTER TABLE "public"."entry_lines" ENABLE ROW LEVEL SECURITY;
 
 
 CREATE POLICY "entry_lines: 帳本擁有者" ON "public"."entry_lines" TO "authenticated" USING ("public"."is_ledger_owner"("ledger_id")) WITH CHECK ("public"."is_ledger_owner"("ledger_id"));
+
+
+
+ALTER TABLE "public"."entry_tax" ENABLE ROW LEVEL SECURITY;
+
+
+CREATE POLICY "entry_tax: 帳本擁有者" ON "public"."entry_tax" TO "authenticated" USING ("public"."is_ledger_owner"("ledger_id")) WITH CHECK ("public"."is_ledger_owner"("ledger_id"));
 
 
 
@@ -2809,6 +2959,13 @@ ALTER TABLE "public"."recurring_rules" ENABLE ROW LEVEL SECURITY;
 
 
 CREATE POLICY "recurring_rules: 帳本擁有者" ON "public"."recurring_rules" TO "authenticated" USING ("public"."is_ledger_owner"("ledger_id")) WITH CHECK ("public"."is_ledger_owner"("ledger_id"));
+
+
+
+ALTER TABLE "public"."tax_people" ENABLE ROW LEVEL SECURITY;
+
+
+CREATE POLICY "tax_people: 帳本擁有者" ON "public"."tax_people" TO "authenticated" USING ("public"."is_ledger_owner"("ledger_id")) WITH CHECK ("public"."is_ledger_owner"("ledger_id"));
 
 
 
@@ -3077,6 +3234,11 @@ GRANT ALL ON FUNCTION "public"."validate_category_rule"() TO "service_role";
 
 
 
+REVOKE ALL ON FUNCTION "public"."validate_entry_tax"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."validate_entry_tax"() TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."validate_goal_account"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."validate_goal_account"() TO "service_role";
 
@@ -3137,6 +3299,11 @@ GRANT ALL ON TABLE "public"."entry_lines" TO "service_role";
 
 
 
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE "public"."entry_tax" TO "authenticated";
+GRANT ALL ON TABLE "public"."entry_tax" TO "service_role";
+
+
+
 GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE "public"."goal_deposits" TO "authenticated";
 GRANT ALL ON TABLE "public"."goal_deposits" TO "service_role";
 
@@ -3164,6 +3331,11 @@ GRANT ALL ON TABLE "public"."profiles" TO "service_role";
 
 GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE "public"."recurring_rules" TO "authenticated";
 GRANT ALL ON TABLE "public"."recurring_rules" TO "service_role";
+
+
+
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE "public"."tax_people" TO "authenticated";
+GRANT ALL ON TABLE "public"."tax_people" TO "service_role";
 
 
 
