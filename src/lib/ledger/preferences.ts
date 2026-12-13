@@ -49,3 +49,22 @@ export function writeDismissedReview(ledgerId: string, month: string): void {
     // ignore
   }
 }
+
+/** 今天這一頁收起過的年度回顧年份（YYYY）；跟月底卡分開記，收起年度卡不影響 12 月卡 */
+const YEAR_REVIEW_KEY_PREFIX = "financial:year-review-dismissed:";
+
+export function readDismissedYearReview(ledgerId: string): string | null {
+  try {
+    return window.localStorage.getItem(YEAR_REVIEW_KEY_PREFIX + ledgerId);
+  } catch {
+    return null;
+  }
+}
+
+export function writeDismissedYearReview(ledgerId: string, year: number): void {
+  try {
+    window.localStorage.setItem(YEAR_REVIEW_KEY_PREFIX + ledgerId, String(year));
+  } catch {
+    // ignore
+  }
+}
