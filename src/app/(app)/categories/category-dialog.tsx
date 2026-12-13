@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { DEFAULT_EXPENSE_COLOR } from "@/lib/ledger/colors";
 import { translateDbError } from "@/lib/ledger/errors";
 import { useSaveAccount } from "@/lib/ledger/queries";
 import type { Account } from "@/lib/ledger/types";
@@ -40,7 +41,7 @@ type FormValues = z.infer<typeof schema>;
 
 const DEFAULT_BY_TYPE: Record<"revenue" | "expense", { icon: string; color: string }> = {
   revenue: { icon: "hand-coins", color: "emerald" },
-  expense: { icon: "tag", color: "slate" },
+  expense: { icon: "tag", color: DEFAULT_EXPENSE_COLOR },
 };
 
 interface CategoryDialogProps {

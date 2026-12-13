@@ -125,6 +125,43 @@ describe("整理一個月的回顧", () => {
     expect(first).toMatchObject({ total: 800, previous: null, diff: null, changes: [], signDay: "10/31" });
   });
 
+  it("子類別是預設灰色或沒有顏色就用上層的顏色，自己選了別的顏色就用自己的", () => {
+    const withKids = [
+      ...accounts,
+      account({ id: "snack", name: "點心", type: "expense", parent_id: "food", color: "slate" }),
+      account({ id: "coffee", name: "咖啡", type: "expense", parent_id: "food", color: "sky" }),
+      account({ id: "other", name: "其他支出", type: "expense", color: "slate" }),
+    ];
+    const colored = buildMonthReview({
+      month: "2026-11",
+      statement: buildIncomeStatement([row("snack", 300, "food"), row("coffee", 200, "food"), row("other", 100)], [], withKids),
+      entries: [
+        entry({ id: "s", amount: 300, category_id: "snack" }),
+        entry({ id: "c", amount: 200, category_id: "coffee" }),
+        entry({ id: "o", amount: 100, category_id: "other" }),
+      ],
+      recurringIds: new Set(),
+      accounts: withKids,
+    });
+    expect(colored.top.map((p) => [p.id, p.color])).toEqual([
+      ["s", "orange"],
+      ["c", "sky"],
+      ["o", "slate"],
+    ]);
+  });
+
+  it("這個月沒有支出就不寫類別變化，免得和「沒有記到支出」矛盾", () => {
+    const empty = buildMonthReview({
+      month: "2026-12",
+      statement: buildIncomeStatement([], [row("shop", 1627), row("food", 862)], accounts),
+      entries: [],
+      recurringIds: new Set(),
+      accounts,
+    });
+    expect(empty).toMatchObject({ total: 0, previous: 2489, top: [], changes: [] });
+    expect(headlineOf(empty)).toMatchObject({ verb: "沒有記到支出", tone: "empty" });
+  });
+
   it("不在該月的交易不算", () => {
     const outside = buildMonthReview({
       month: "2026-11",
