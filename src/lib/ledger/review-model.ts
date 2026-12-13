@@ -1,4 +1,5 @@
 import type { Entry } from "./entries";
+import { DEFAULT_EXPENSE_COLOR } from "./colors";
 import { formatTWD } from "./format";
 import { monthRange, shiftMonth } from "./month";
 import { isZero, round2, type IncomeStatement } from "./report-model";
@@ -63,6 +64,16 @@ interface BuildInput {
   accounts: Account[];
 }
 
+/**
+ * 拍立得的底色。新增支出類別時顏色預設是灰色（DEFAULT_EXPENSE_COLOR），子類別多半沒改，
+ * 所以子類別是灰色或沒有顏色時用上層類別的顏色；子類別自己選了別的顏色就用自己的。
+ */
+function pickColor(category: Account | undefined, parent: Account | undefined): string | null {
+  const own = category?.color ?? null;
+  if (parent?.color && (own === null || own === DEFAULT_EXPENSE_COLOR)) return parent.color;
+  return own;
+}
+
 export function buildMonthReview({ month, statement, entries, recurringIds, accounts }: BuildInput): MonthReview {
   const byId = new Map(accounts.map((a) => [a.id, a]));
   const { start, end } = monthRange(month);
@@ -83,12 +94,13 @@ export function buildMonthReview({ month, statement, entries, recurringIds, acco
         date: e.entry_date,
         amount: e.amount,
         label: memo || category?.name || "支出",
-        color: category?.color ?? parent?.color ?? null,
+        color: pickColor(category, parent),
       };
     });
 
+  // 這個月沒有支出時標題寫「沒有記到支出」、不比較，類別變化那一句也不寫，免得前後矛盾
   const changes =
-    previous === null
+    previous === null || isZero(total)
       ? []
       : statement.expense.lines
           .map((line): ReviewChange => ({ name: line.name, amount: round2(line.current - line.previous) }))

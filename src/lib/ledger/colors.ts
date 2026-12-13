@@ -20,6 +20,9 @@ export type ColorName = keyof typeof COLORS;
 
 export const COLOR_NAMES = Object.keys(COLORS) as ColorName[];
 
+/** 新增支出類別時預設的顏色（類別對話框）；回顧卡用它判斷子類別是不是沒改過顏色 */
+export const DEFAULT_EXPENSE_COLOR: ColorName = "slate";
+
 export function getColor(name: string | null | undefined) {
   return (name && name in COLORS ? COLORS[name as ColorName] : COLORS.slate);
 }
