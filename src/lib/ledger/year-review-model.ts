@@ -161,12 +161,37 @@ export function buildYearReview({ year, statement, entries, monthly, recurringId
  * 這一年沒有支出時拿掉「最貴的三筆」與「錢主要花在」。
  */
 export function resolveCardOrder(saved: readonly string[] | null | undefined, review: Pick<YearReview, "total">): YearCardKey[] {
+  const order = savedCardOrder(saved);
+  return isZero(review.total) ? order.filter((key) => key !== "top" && key !== "categories") : order;
+}
+
+/** 存在帳號的順序（profiles.year_review_order）轉成五張都在的順序；null 或不合法時用預設 */
+export function savedCardOrder(saved: readonly string[] | null | undefined): YearCardKey[] {
   const valid =
     Array.isArray(saved) &&
     saved.length === YEAR_REVIEW_CARDS.length &&
     YEAR_REVIEW_CARDS.every((key) => saved.includes(key));
-  const order = valid ? (saved as YearCardKey[]) : [...YEAR_REVIEW_CARDS];
-  return isZero(review.total) ? order.filter((key) => key !== "top" && key !== "categories") : order;
+  return valid ? (saved as YearCardKey[]).slice() : [...YEAR_REVIEW_CARDS];
+}
+
+/** 設定頁的「往上」（-1）「往下」（+1）：跟相鄰那張交換；已經在最上或最下時不變 */
+export function moveCard(order: readonly YearCardKey[], key: YearCardKey, direction: -1 | 1): YearCardKey[] {
+  const next = order.slice();
+  const from = next.indexOf(key);
+  const to = from + direction;
+  if (from < 0 || to < 0 || to >= next.length) return next;
+  [next[from], next[to]] = [next[to], next[from]];
+  return next;
+}
+
+/** 跟預設順序一樣嗎 */
+export function isDefaultCardOrder(order: readonly YearCardKey[]): boolean {
+  return order.length === YEAR_REVIEW_CARDS.length && order.every((key, i) => key === YEAR_REVIEW_CARDS[i]);
+}
+
+/** 要存進帳號的值：跟預設一樣就存 null（之後預設順序若有調整，沒改過的人會跟著用新的） */
+export function cardOrderToSave(order: readonly YearCardKey[]): YearCardKey[] | null {
+  return isDefaultCardOrder(order) ? null : order.slice();
 }
 
 /** 相簿底下那一行（畫面與存成的圖片共用）：全年、存下或多花、記了幾天 */

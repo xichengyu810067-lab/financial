@@ -83,7 +83,7 @@ export function BackupCard({ ledgerId }: { ledgerId: string }) {
 
         <section className="grid content-start gap-2">
           <h3 className="text-sm font-bold text-muted-foreground">從備份還原</h3>
-          <p className="text-xs text-muted-foreground">用備份的內容取代目前帳本；顯示名稱、標語等個人資料不會變。</p>
+          <p className="text-xs text-muted-foreground">用備份的內容取代目前帳本；顯示名稱、標語、年度回顧順序等個人資料不會變。</p>
           <input
             ref={inputRef}
             type="file"

@@ -13,6 +13,7 @@ export interface RunState {
   startedAt: string;
   monthlySpendingLimit: number | null;
   carrierBarcode?: string | null;
+  yearReviewOrder?: string[] | null;
 }
 
 /** E2E 產生的發票號碼都用 ZZ 字軌，teardown 依此清理 */
@@ -87,6 +88,11 @@ export async function cleanupE2EData(state?: RunState) {
       const { data: auth } = await supabase.auth.getUser();
       const { error: profileError } = await supabase.from("profiles").update({ carrier_barcode: state.carrierBarcode }).eq("id", auth.user!.id);
       if (profileError) throw new Error(`還原手機條碼失敗：${profileError.message}`);
+    }
+    if (state.yearReviewOrder !== undefined) {
+      const { data: auth } = await supabase.auth.getUser();
+      const { error: orderError } = await supabase.from("profiles").update({ year_review_order: state.yearReviewOrder }).eq("id", auth.user!.id);
+      if (orderError) throw new Error(`還原年度回顧順序失敗：${orderError.message}`);
     }
   }
   await supabase.auth.signOut();

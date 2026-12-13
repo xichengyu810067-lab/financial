@@ -402,14 +402,14 @@ isOneToOne: false
                   ]
                 },"profiles": {
                   Row: {
-                    "animations_enabled": boolean,"carrier_barcode": string | null,"created_at": string,"display_name": string | null,"id": string,"onboarded_at": string | null,"slogan": string | null
+                    "animations_enabled": boolean,"carrier_barcode": string | null,"created_at": string,"display_name": string | null,"id": string,"onboarded_at": string | null,"slogan": string | null,"year_review_order": string[] | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "animations_enabled"?: boolean,"carrier_barcode"?: string | null,"created_at"?: string,"display_name"?: string | null,"id": string,"onboarded_at"?: string | null,"slogan"?: string | null
+                    "animations_enabled"?: boolean,"carrier_barcode"?: string | null,"created_at"?: string,"display_name"?: string | null,"id": string,"onboarded_at"?: string | null,"slogan"?: string | null,"year_review_order"?: string[] | null
                   }
                   Update: {
-                    "animations_enabled"?: boolean,"carrier_barcode"?: string | null,"created_at"?: string,"display_name"?: string | null,"id"?: string,"onboarded_at"?: string | null,"slogan"?: string | null
+                    "animations_enabled"?: boolean,"carrier_barcode"?: string | null,"created_at"?: string,"display_name"?: string | null,"id"?: string,"onboarded_at"?: string | null,"slogan"?: string | null,"year_review_order"?: string[] | null
                   }
                   Relationships: [
                     

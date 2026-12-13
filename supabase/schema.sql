@@ -2197,9 +2197,11 @@ CREATE TABLE IF NOT EXISTS "public"."profiles" (
     "slogan" "text",
     "animations_enabled" boolean DEFAULT true NOT NULL,
     "carrier_barcode" "text",
+    "year_review_order" "text"[],
     CONSTRAINT "profiles_carrier_barcode_format" CHECK ((("carrier_barcode" IS NULL) OR ("carrier_barcode" ~ '^/[0-9A-Z.+-]{7}$'::"text"))),
     CONSTRAINT "profiles_display_name_length" CHECK ((("display_name" IS NULL) OR ("char_length"("display_name") <= 60))),
-    CONSTRAINT "profiles_slogan_length" CHECK ((("slogan" IS NULL) OR ("char_length"("slogan") <= 60)))
+    CONSTRAINT "profiles_slogan_length" CHECK ((("slogan" IS NULL) OR ("char_length"("slogan") <= 60))),
+    CONSTRAINT "profiles_year_review_order_valid" CHECK ((("year_review_order" IS NULL) OR (("cardinality"("year_review_order") = 5) AND ("array_ndims"("year_review_order") = 1) AND ("year_review_order" @> ARRAY['total'::"text", 'top'::"text", 'categories'::"text", 'saved'::"text", 'album'::"text"]))))
 );
 
 
@@ -2219,6 +2221,10 @@ COMMENT ON COLUMN "public"."profiles"."slogan" IS '使用者自訂的小標語�
 
 
 COMMENT ON COLUMN "public"."profiles"."animations_enabled" IS '記帳後是否播放回饋動畫（撲滿、印章、紙鈔）';
+
+
+
+COMMENT ON COLUMN "public"."profiles"."year_review_order" IS '年度回顧五張卡的順序（total、top、categories、saved、album 的一種排列）；為空代表預設順序';
 
 
 

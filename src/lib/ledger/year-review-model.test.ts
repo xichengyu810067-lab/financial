@@ -5,8 +5,12 @@ import type { Account } from "./types";
 import {
   albumSummaryParts,
   buildYearReview,
+  cardOrderToSave,
+  isDefaultCardOrder,
+  moveCard,
   hasYearReview,
   resolveCardOrder,
+  savedCardOrder,
   YEAR_REVIEW_CARDS,
   yearImageFileName,
   yearReviewFor,
@@ -227,5 +231,40 @@ describe("相簿底下那一行與圖片檔名", () => {
 
   it("檔名帶年份", () => {
     expect(yearImageFileName(2027)).toBe("年度回顧-2027.png");
+  });
+});
+
+describe("設定頁調順序", () => {
+  it("存的順序：合法就照用，null 或不合法用預設", () => {
+    expect(savedCardOrder(["album", "total", "top", "categories", "saved"])).toEqual(["album", "total", "top", "categories", "saved"]);
+    expect(savedCardOrder(null)).toEqual([...YEAR_REVIEW_CARDS]);
+    expect(savedCardOrder(["album", "total"])).toEqual([...YEAR_REVIEW_CARDS]);
+    expect(savedCardOrder(["album", "album", "top", "categories", "saved"])).toEqual([...YEAR_REVIEW_CARDS]);
+  });
+
+  it("往上、往下跟相鄰那張交換，到頂或到底不變", () => {
+    const order = [...YEAR_REVIEW_CARDS];
+    expect(moveCard(order, "album", -1)).toEqual(["total", "top", "categories", "album", "saved"]);
+    expect(moveCard(order, "total", 1)).toEqual(["top", "total", "categories", "saved", "album"]);
+    expect(moveCard(order, "total", -1)).toEqual(order);
+    expect(moveCard(order, "album", 1)).toEqual(order);
+    // 不改到傳進來的陣列
+    expect(order).toEqual([...YEAR_REVIEW_CARDS]);
+  });
+
+  it("相簿連按四次往上就變第一張，顯示時也照這個順序", () => {
+    let order = [...YEAR_REVIEW_CARDS];
+    for (let i = 0; i < 4; i++) order = moveCard(order, "album", -1);
+    expect(order[0]).toBe("album");
+    expect(resolveCardOrder(order, { total: 100 })).toEqual(["album", "total", "top", "categories", "saved"]);
+    expect(resolveCardOrder(order, { total: 0 })).toEqual(["album", "total", "saved"]);
+  });
+
+  it("跟預設一樣就存 null，否則存陣列", () => {
+    expect(isDefaultCardOrder([...YEAR_REVIEW_CARDS])).toBe(true);
+    expect(cardOrderToSave([...YEAR_REVIEW_CARDS])).toBeNull();
+    const moved = moveCard(YEAR_REVIEW_CARDS, "saved", 1);
+    expect(isDefaultCardOrder(moved)).toBe(false);
+    expect(cardOrderToSave(moved)).toEqual(["total", "top", "categories", "album", "saved"]);
   });
 });

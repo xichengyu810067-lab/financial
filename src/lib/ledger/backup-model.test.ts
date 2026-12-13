@@ -89,12 +89,18 @@ describe("buildBackup", () => {
     expect(backup.version).toBe(1);
     expect(backup.exported_at).toBe("2026-11-18T10:00:00.000Z");
     expect(backup.ledger).toEqual({ name: "我的帳本", start_date: "2026-10-01", cover_color: "rose", cover_material: "linen", monthly_spending_limit: 20000 });
-    expect(backup.profile).toEqual({ display_name: "小明", slogan: null, animations_enabled: true });
+    expect(backup.profile).toEqual({ display_name: "小明", slogan: null, animations_enabled: true, year_review_order: null });
     expect(backup.accounts[0]).not.toHaveProperty("ledger_id");
     expect(backup.entries[0]).not.toHaveProperty("created_by");
     expect(backup.entry_lines[0]).toEqual({ entry_id: "e0", account_id: "cash", debit: 5000, credit: 0 });
     expect(backup.budgets[0]).not.toHaveProperty("id");
     expect(backup.goals[0]).toHaveProperty("id", "g1");
+  });
+
+  it("年度回顧的順序也匯出", () => {
+    const order = ["album", "total", "top", "categories", "saved"];
+    const backup = buildBackup({ ...parts(), profile: { ...parts().profile, year_review_order: order } });
+    expect(backup.profile?.year_review_order).toEqual(order);
   });
 
   it("沒有 profile 時是 null", () => {
