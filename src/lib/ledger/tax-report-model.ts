@@ -95,6 +95,8 @@ export interface TaxLine<E extends TaxEntryInput = TaxEntryInput> {
   kind: TaxKind;
   personId: string | null;
   categoryName: string;
+  /** 有沒有收據照片（PR C） */
+  hasReceipt: boolean;
 }
 
 export interface TaxPersonGroup<E extends TaxEntryInput = TaxEntryInput> {
@@ -205,7 +207,13 @@ export function buildTaxReport<E extends TaxEntryInput>(input: {
     const override = overrides.get(entry.id);
     const kind = effectiveTaxKind(entry, override, accountsById);
     if (!kind) continue;
-    lines.push({ entry, kind, personId: override?.person_id ?? null, categoryName: categoryLabel(entry.category_id, accountsById) });
+    lines.push({
+      entry,
+      kind,
+      personId: override?.person_id ?? null,
+      categoryName: categoryLabel(entry.category_id, accountsById),
+      hasReceipt: Boolean(override?.receipt_path),
+    });
   }
   lines.sort((a, b) => a.entry.entry_date.localeCompare(b.entry.entry_date) || a.entry.id.localeCompare(b.entry.id));
 
@@ -277,12 +285,20 @@ export function taxReportCsv(report: TaxReport): string {
     ["報稅清單", `${title}（${detail}）`],
     ["說明", "金額與上限申報前請以國稅局當年度公告為準"],
     [],
-    ["項目", "是誰的", "日期", "類別", "備註", "金額"],
+    ["項目", "是誰的", "日期", "類別", "備註", "金額", "收據照片"],
   ];
   for (const group of report.groups) {
     for (const person of group.people) {
       for (const line of person.lines) {
-        rows.push([group.label, person.name, line.entry.entry_date, line.categoryName, line.entry.memo ?? "", Number(line.entry.amount)]);
+        rows.push([
+          group.label,
+          person.name,
+          line.entry.entry_date,
+          line.categoryName,
+          line.entry.memo ?? "",
+          Number(line.entry.amount),
+          line.hasReceipt ? "有" : "",
+        ]);
       }
     }
   }

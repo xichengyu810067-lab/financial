@@ -46,7 +46,7 @@ create function pg_temp.ledger_signature(p_ledger uuid) returns text language sq
       union all
       select format('X:%s/%s/%s', coalesce(e.memo, '-'), coalesce(x.kind, '-'), coalesce(tp.name, '本人'))
         from public.entry_tax x join public.entries e on e.id = x.entry_id left join public.tax_people tp on tp.id = x.person_id
-       where x.ledger_id = p_ledger
+       where x.ledger_id = p_ledger and (x.kind is not null or x.person_id is not null)
   ) s;
 $f$;
 -- 里程碑 8 起，新函式預設不再開放給 PUBLIC，測試輔助函式要明確授權
@@ -109,6 +109,11 @@ begin
   insert into public.tax_people (ledger_id, name, relation, sort_order) values (l1, '爸爸', 'family', 1) returning id into p1;
   insert into public.entry_tax (entry_id, ledger_id, kind, person_id)
   select id, l1, 'none', p1 from public.entries where ledger_id = l1 and memo = '鹹酥雞';
+  -- 里程碑 11 PR C：收據照片不備份檔案，只記有沒有。一筆有改設定也有照片、一筆只有照片
+  update public.entry_tax set receipt_path = l1 || '/' || entry_id || '/' || gen_random_uuid() || '.jpg' where ledger_id = l1;
+  insert into public.entry_tax (entry_id, ledger_id, receipt_path)
+  select id, l1, l1 || '/' || id || '/' || gen_random_uuid() || '.jpg'
+    from public.entries where ledger_id = l1 and memo is distinct from '鹹酥雞' order by entry_date, id limit 1;
   set constraints all immediate;
   set constraints all deferred;
 
@@ -159,7 +164,12 @@ begin
   end if;
   select count(*) into n from public.accounts where ledger_id = l1 and id = cash1;
   if n <> 0 then raise exception 'FAIL 還原後科目 id 沒有重新產生'; end if;
-  checked := checked + 3;
+  -- 照片欄位還原後是空的；原本兩張照片的檔案路徑記進待刪清單，讓前端刪檔
+  select count(*) into n from public.entry_tax where ledger_id = l1 and receipt_path is not null;
+  if n <> 0 then raise exception 'FAIL 還原後還留著照片路徑（% 筆）', n; end if;
+  select count(*) into n from public.receipt_trash where ledger_id = l1;
+  if n <> 2 then raise exception 'FAIL 還原時舊照片沒有記進待刪清單（% 筆）', n; end if;
+  checked := checked + 5;
 
   -- ---------------------------------------------------------------------------
   -- 2. 同一份備份再還原一次

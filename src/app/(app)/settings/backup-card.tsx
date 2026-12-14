@@ -75,6 +75,7 @@ export function BackupCard({ ledgerId }: { ledgerId: string }) {
         <section className="grid content-start gap-2">
           <h3 className="text-sm font-bold text-muted-foreground">下載備份</h3>
           <p className="text-xs text-muted-foreground">檔名是「帳本備份-日期.json」。建議每個月下載一次，存到雲端硬碟。</p>
+          <p className="text-xs text-muted-foreground">收據照片不會存進備份檔，只記哪幾筆有照片；要留照片請另外存到相簿。</p>
           <Button variant="outline" className="justify-self-start" disabled={downloading} onClick={() => void download()}>
             <Download className="size-4" aria-hidden />
             {downloading ? "準備中…" : "下載備份"}
@@ -122,6 +123,7 @@ export function BackupCard({ ledgerId }: { ledgerId: string }) {
             <DialogTitle>用備份覆蓋目前帳本？</DialogTitle>
             <DialogDescription>
               目前帳本的帳戶、類別、交易、預算與目標都會換成備份的內容，<strong className="text-foreground">無法復原</strong>。還沒下載目前的備份的話，建議先下載一份。
+              目前帳本的收據照片也會一起刪掉（備份裡沒有照片檔）。
             </DialogDescription>
           </DialogHeader>
           {picked && <SummaryList summary={picked.summary} />}

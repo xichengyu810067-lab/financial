@@ -1,7 +1,8 @@
 import { AI_READ_LIMITS } from "./read-model";
 
 /**
- * 截圖上傳前在瀏覽器先縮圖、轉 JPEG（里程碑 9 PR B）：
+ * 圖片上傳前在瀏覽器先縮圖、轉 JPEG。截圖給 AI 讀（里程碑 9 PR B）與收據照片（里程碑 11 PR C）共用，
+ * 各自傳自己的長邊、畫質與大小上限。截圖的設定：
  * 長邊超過 2576 px 才縮（Claude 讀圖的上限，再大也只會被縮小，白花上傳時間）；
  * 一律轉成 JPEG，順便把 PNG 截圖變小，也讓 iPhone 選到的 HEIC 在瀏覽器能解的情況下照樣能用。
  */
@@ -25,17 +26,39 @@ function toJpeg(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
   );
 }
 
+export interface PrepareOptions {
+  /** 長邊上限（px） */
+  maxLongEdge: number;
+  /** 依序試的 JPEG 品質 */
+  qualities: readonly number[];
+  /** 小於這個就用（目標大小） */
+  targetBytes: number;
+  /** 試完都沒到目標時，最小的那張不超過這個也能用 */
+  maxBytes: number;
+  /** 打不開、太大時的提示 */
+  messages: { cannotOpen: string; tooBig: string };
+}
+
+/** AI 讀截圖用（里程碑 9）：長邊 2576 px，畫質 0.85 起跳 */
+const AI_SCREENSHOT: PrepareOptions = {
+  maxLongEdge: AI_READ_LIMITS.maxLongEdge,
+  qualities: [0.85, 0.7, 0.55],
+  targetBytes: MAX_IMAGE_BYTES,
+  maxBytes: MAX_IMAGE_BYTES,
+  messages: { cannotOpen: "這張圖打不開（可能是 HEIC 格式），請改用截圖或 JPEG", tooBig: "這張圖太大，請截小一點" },
+};
+
 /** 解圖、縮圖、轉 JPEG；太大就降畫質再試。解不開（例如瀏覽器不支援的格式）丟 ImagePrepError */
-export async function prepareImage(file: Blob): Promise<Blob> {
+export async function prepareImage(file: Blob, options: PrepareOptions = AI_SCREENSHOT): Promise<Blob> {
   if (file.type && !file.type.startsWith("image/")) throw new ImagePrepError("只能選圖片");
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(file);
   } catch {
-    throw new ImagePrepError("這張圖打不開（可能是 HEIC 格式），請改用截圖或 JPEG");
+    throw new ImagePrepError(options.messages.cannotOpen);
   }
   try {
-    const size = fitLongEdge(bitmap.width, bitmap.height);
+    const size = fitLongEdge(bitmap.width, bitmap.height, options.maxLongEdge);
     const canvas = document.createElement("canvas");
     canvas.width = size.width;
     canvas.height = size.height;
@@ -45,11 +68,14 @@ export async function prepareImage(file: Blob): Promise<Blob> {
     ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, size.width, size.height);
     ctx.drawImage(bitmap, 0, 0, size.width, size.height);
-    for (const quality of [0.85, 0.7, 0.55]) {
+    let smallest: Blob | null = null;
+    for (const quality of options.qualities) {
       const blob = await toJpeg(canvas, quality);
-      if (blob.size <= MAX_IMAGE_BYTES) return blob;
+      if (blob.size <= options.targetBytes) return blob;
+      if (!smallest || blob.size < smallest.size) smallest = blob;
     }
-    throw new ImagePrepError("這張圖太大，請截小一點");
+    if (smallest && smallest.size <= options.maxBytes) return smallest;
+    throw new ImagePrepError(options.messages.tooBig);
   } finally {
     bitmap.close();
   }

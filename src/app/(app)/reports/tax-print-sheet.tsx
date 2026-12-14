@@ -76,11 +76,12 @@ export function TaxPrintSheet({ report }: { report: TaxReport }) {
           <p className="print-note">{group.reminder}</p>
           <table className="print-lines">
             <colgroup>
-              <col style={{ width: "13%" }} />
-              <col style={{ width: "15%" }} />
-              <col style={{ width: "22%" }} />
-              <col />
+              <col style={{ width: "12%" }} />
               <col style={{ width: "14%" }} />
+              <col style={{ width: "20%" }} />
+              <col />
+              <col style={{ width: "13%" }} />
+              <col style={{ width: "8%" }} />
             </colgroup>
             <thead>
               <tr>
@@ -89,6 +90,7 @@ export function TaxPrintSheet({ report }: { report: TaxReport }) {
                 <th>類別</th>
                 <th>備註</th>
                 <th className="num">金額</th>
+                <th>收據</th>
               </tr>
             </thead>
             <tbody>
@@ -100,6 +102,7 @@ export function TaxPrintSheet({ report }: { report: TaxReport }) {
                     <td>{line.categoryName}</td>
                     <td>{line.entry.memo ?? ""}</td>
                     <td className="num">{formatTWD(Number(line.entry.amount))}</td>
+                    <td>{line.hasReceipt ? "有" : ""}</td>
                   </tr>
                 )),
                 <tr key={`${person.personId ?? "self"}-total`} className="print-total">
@@ -107,6 +110,7 @@ export function TaxPrintSheet({ report }: { report: TaxReport }) {
                     {person.name}小計{person.overCap && `（只能算 ${formatTWD(person.deductible)}）`}
                   </td>
                   <td className="num">{formatTWD(person.total)}</td>
+                  <td />
                 </tr>,
               ])}
             </tbody>

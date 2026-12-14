@@ -24,6 +24,8 @@ export const keys = {
   },
   /** 報稅對象（配偶、家人） */
   taxPeople: (ledgerId: string) => ["tax-people", ledgerId] as const,
+  /** 收據照片的短效簽名網址（里程碑 11 PR C），用路徑當鍵；路徑換了就是新的一張 */
+  receiptUrl: (path: string) => ["receipt-url", path] as const,
 
   reports: {
     all: (ledgerId: string) => ["reports", ledgerId] as const,

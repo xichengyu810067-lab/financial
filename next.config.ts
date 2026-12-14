@@ -28,6 +28,7 @@ function supabaseOrigin(): string | null {
  * - 'unsafe-eval' 只在開發模式（React 開發版會用 eval 重建錯誤堆疊）。
  * - Vercel 預覽站會注入 vercel.live 的意見回饋工具列，只在預覽站放行。
  * - Cloudflare Turnstile（註冊、登入的人機驗證）要載入 script 與 iframe。
+ * - 收據照片（里程碑 11 PR C）用 Supabase Storage 的簽名網址顯示，img-src 要放行 Supabase。
  */
 function contentSecurityPolicy(): string {
   const supabase = supabaseOrigin();
@@ -38,7 +39,7 @@ function contentSecurityPolicy(): string {
     "default-src": ["'self'"],
     "script-src": ["'self'", "'unsafe-inline'", "'wasm-unsafe-eval'", isDev ? "'unsafe-eval'" : "", vercelLive, turnstile],
     "style-src": ["'self'", "'unsafe-inline'", vercelLive],
-    "img-src": ["'self'", "blob:", "data:", vercelLive],
+    "img-src": ["'self'", "blob:", "data:", supabase ?? "", vercelLive],
     "font-src": ["'self'", "data:", vercelLive],
     "media-src": ["'self'", "blob:"],
     "connect-src": ["'self'", supabase ?? "", supabaseWs ?? "", vercelLive],

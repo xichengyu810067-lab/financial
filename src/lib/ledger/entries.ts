@@ -8,6 +8,8 @@ import { buildLines, type AccountRef, type Line } from "./posting";
 import { fetchAllRows, unwrap, withNumericAmount } from "./db";
 import { invalidateAfter } from "./invalidate";
 import { keys } from "./keys";
+import { nextReceiptPath, type ReceiptChange } from "./receipt-model";
+import { purgeReceiptTrash, removeReceiptFiles, uploadReceipt } from "./receipts";
 import { entryTaxToSave, type TaxOverride } from "./tax-model";
 import type { Account } from "./types";
 
@@ -72,8 +74,12 @@ export interface SaveEntryInput {
   memo?: string | null;
   /** 用來查科目類型以產生分錄 */
   accountsById: Map<string, Account>;
-  /** 報稅設定（里程碑 11）：不給就不動；給了就照這個存（跟類別又是本人時刪掉） */
+  /** 報稅設定（里程碑 11）：不給就不動；給了就照這個存（跟類別、本人又沒有照片時刪掉那一列） */
   tax?: { kind: TaxOverride | null; personId: string | null };
+  /** 收據照片（里程碑 11 PR C）：不給就不動 */
+  receipt?: ReceiptChange;
+  /** 編輯時這筆原本的報稅設定：只改照片時補上項目與是誰的，也用來判斷舊照片要不要刪 */
+  currentTax?: { kind: TaxOverride | null; personId: string | null; receiptPath: string | null };
 }
 
 function ref(accountsById: Map<string, Account>, id: string | null | undefined, label: string): AccountRef {
@@ -133,13 +139,30 @@ export function useSaveEntry() {
         }),
       );
       if (!id) throw new Error("儲存失敗，請再試一次");
-      // 報稅設定（里程碑 11）：表單有動到才寫；跟類別又是本人就刪掉舊的。交易已經存好，這步失敗時說清楚
-      if (input.tax !== undefined) {
-        const row = entryTaxToSave(input.kind, input.tax);
+      // 報稅設定與收據照片（里程碑 11）：表單有動到才寫；跟類別、本人又沒有照片就刪掉那一列。
+      // 交易已經存好，這步失敗時說清楚。照片要有交易 id 才知道放哪裡，所以在交易存好之後才上傳
+      if (input.tax !== undefined || input.receipt !== undefined) {
+        const current = input.currentTax;
+        const choice = input.tax ?? { kind: current?.kind ?? null, personId: current?.personId ?? null };
+        let uploaded: string | null = null;
+        if (input.receipt?.action === "set" && input.kind === "expense") {
+          try {
+            uploaded = await uploadReceipt(input.ledgerId, id, input.receipt.blob);
+          } catch {
+            throw new Error("交易已儲存，但收據照片沒有放上去，請再編輯一次");
+          }
+        }
+        const receiptPath = nextReceiptPath({ existing: current?.receiptPath ?? null, change: input.receipt, uploaded });
+        const row = entryTaxToSave(input.kind, choice, receiptPath);
         const result = row
-          ? await supabase.from("entry_tax").upsert({ entry_id: id, ledger_id: input.ledgerId, kind: row.kind, person_id: row.person_id })
+          ? await supabase.from("entry_tax").upsert({ entry_id: id, ledger_id: input.ledgerId, ...row })
           : await supabase.from("entry_tax").delete().eq("entry_id", id);
-        if (result.error) throw new Error("交易已儲存，但報稅設定沒有存成功，請再編輯一次");
+        if (result.error) {
+          if (uploaded) await removeReceiptFiles([uploaded]).catch(() => undefined);
+          throw new Error("交易已儲存，但報稅設定沒有存成功，請再編輯一次");
+        }
+        // 舊照片被換掉或拿掉：資料庫已經把它記進待刪清單，這裡刪檔（失敗下次打開時再刪）
+        if (current?.receiptPath && current.receiptPath !== (row?.receipt_path ?? null)) void purgeReceiptTrash(input.ledgerId);
       }
       return id;
     },
@@ -155,6 +178,10 @@ export function useDeleteEntries() {
       const supabase = createClient();
       unwrap(await supabase.from("entries").delete().in("id", input.ids));
     },
-    onSuccess: (_r, input) => invalidateAfter(queryClient, "entry", input.ledgerId),
+    onSuccess: (_r, input) => {
+      // 有收據照片的交易刪掉時，照片路徑已經記進待刪清單，這裡刪檔
+      void purgeReceiptTrash(input.ledgerId);
+      return invalidateAfter(queryClient, "entry", input.ledgerId);
+    },
   });
 }

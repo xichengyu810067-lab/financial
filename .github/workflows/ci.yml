@@ -69,7 +69,8 @@ jobs:
           git diff --exit-code -- src/lib/supabase/database.types.ts supabase/schema.sql
 
   e2e:
-    # 在 CI 裡起本機 Supabase（只留資料庫、Auth、REST），用 supabase/seed.sql 的測試帳號跑 Playwright。
+    # 在 CI 裡起本機 Supabase（只留資料庫、Auth、REST、Storage），用 supabase/seed.sql 的測試帳號跑 Playwright。
+    # Storage 是里程碑 11 PR C 的收據照片要用的。
     # 不連正式資料庫，也不打經濟部 API。
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -96,7 +97,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: 啟動本機 Supabase
         run: |
-          supabase start -x studio,realtime,storage-api,imgproxy,edge-runtime,logflare,vector,mailpit,postgres-meta,supavisor
+          supabase start -x studio,realtime,imgproxy,edge-runtime,logflare,vector,mailpit,postgres-meta,supavisor
           supabase status -o env > status.env
           val() { sed -n "s/^$1=\"\{0,1\}\([^\"]*\)\"\{0,1\}$/\1/p" status.env; }
           key=$(val PUBLISHABLE_KEY)

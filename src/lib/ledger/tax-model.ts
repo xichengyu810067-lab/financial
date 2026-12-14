@@ -40,6 +40,8 @@ export interface EntryTax {
   entry_id: string;
   kind: TaxOverride | null;
   person_id: string | null;
+  /** 收據照片在 Storage 的路徑（PR C）；沒有照片是 null。舊的測試資料可以不給 */
+  receipt_path?: string | null;
 }
 
 export function isTaxKind(value: unknown): value is TaxKind {
@@ -72,16 +74,17 @@ export function effectiveTaxKind(
 }
 
 /**
- * 表單上的選擇轉成要存的列：跟類別又是本人就不存（回傳 null，有舊的就刪掉）。
- * 不是支出也一律不存。
+ * 表單上的選擇轉成要存的列：跟類別、本人、又沒有收據照片就不存（回傳 null，有舊的就刪掉）。
+ * 不是支出也一律不存（照片跟著那一列一起刪）。
  */
 export function entryTaxToSave(
   entryKind: string,
   choice: { kind: TaxOverride | null; personId: string | null },
-): { kind: TaxOverride | null; person_id: string | null } | null {
+  receiptPath: string | null = null,
+): { kind: TaxOverride | null; person_id: string | null; receipt_path: string | null } | null {
   if (entryKind !== "expense") return null;
-  if (choice.kind === null && choice.personId === null) return null;
-  return { kind: choice.kind, person_id: choice.personId };
+  if (choice.kind === null && choice.personId === null && receiptPath === null) return null;
+  return { kind: choice.kind, person_id: choice.personId, receipt_path: receiptPath };
 }
 
 /** 報稅對象排序：配偶在前，其餘照 sort_order、名字 */

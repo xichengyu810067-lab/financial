@@ -697,6 +697,37 @@ $_$;
 ALTER FUNCTION "public"."enforce_ledger_row_cap"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."expire_receipts"("p_ledger" "uuid") RETURNS integer
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_today date := (now() at time zone 'Asia/Taipei')::date;
+  v_ids uuid[];
+begin
+  if not public.is_ledger_owner(p_ledger) then
+    raise exception '找不到這本帳本' using errcode = '42501';
+  end if;
+  select array_agg(t.entry_id) into v_ids
+    from public.entry_tax t
+    join public.entries e on e.id = t.entry_id
+   where t.ledger_id = p_ledger
+     and t.receipt_path is not null
+     and v_today >= make_date(extract(year from e.entry_date)::integer + 6, 6, 1);
+  if v_ids is null then
+    return 0;
+  end if;
+  -- 只有照片的那一列整列刪掉；其餘把照片拿掉。舊路徑由觸發器記進 receipt_trash
+  delete from public.entry_tax where entry_id = any (v_ids) and kind is null and person_id is null;
+  update public.entry_tax set receipt_path = null where entry_id = any (v_ids) and receipt_path is not null;
+  return cardinality(v_ids);
+end;
+$$;
+
+
+ALTER FUNCTION "public"."expire_receipts"("p_ledger" "uuid") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."find_possible_duplicates"("p_ledger" "uuid", "p_items" "jsonb") RETURNS TABLE("idx" integer, "reason" "text")
     LANGUAGE "plpgsql" STABLE
     SET "search_path" TO ''
@@ -1142,6 +1173,29 @@ $$;
 ALTER FUNCTION "public"."net_worth_by_month"("p_ledger" "uuid", "p_from" "date", "p_to" "date") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."receipt_object_ok"("p_name" "text", "p_need_entry" boolean) RETURNS boolean
+    LANGUAGE "plpgsql" STABLE
+    SET "search_path" TO ''
+    AS $_$
+declare
+  v_ledger uuid;
+begin
+  if p_name is null or p_name !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$' then
+    return false;
+  end if;
+  v_ledger := split_part(p_name, '/', 1)::uuid;
+  if not public.is_ledger_owner(v_ledger) then
+    return false;
+  end if;
+  return not p_need_entry
+      or exists (select 1 from public.entries e where e.id = split_part(p_name, '/', 2)::uuid and e.ledger_id = v_ledger);
+end;
+$_$;
+
+
+ALTER FUNCTION "public"."receipt_object_ok"("p_name" "text", "p_need_entry" boolean) OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."recurrence_on_or_after"("p_frequency" "text", "p_day" integer, "p_weekday" integer, "p_month" integer, "p_from" "date") RETURNS "date"
     LANGUAGE "plpgsql" IMMUTABLE
     SET "search_path" TO ''
@@ -1450,9 +1504,11 @@ begin
          coalesce((p ->> 'sort_order')::integer, 0), coalesce((p ->> 'created_at')::timestamptz, now())
     from jsonb_array_elements(v_people) p;
 
+  -- 備份不含照片檔（只記 has_receipt），還原後照片欄位是空的；只有照片、沒有改項目也是本人的那幾列就不用還原
   insert into public.entry_tax (entry_id, ledger_id, kind, person_id)
   select (v_ent_map ->> (x ->> 'entry_id'))::uuid, p_ledger, x ->> 'kind', (v_people_map ->> (x ->> 'person_id'))::uuid
-    from jsonb_array_elements(v_etax) x;
+    from jsonb_array_elements(v_etax) x
+   where x ->> 'kind' is not null or x ->> 'person_id' is not null;
 
   -- 預算、目標、存入
   insert into public.budgets (ledger_id, category_id, month, amount, created_at)
@@ -1495,7 +1551,7 @@ begin
     'recurring_rules', jsonb_array_length(v_recurring),
     'category_rules', jsonb_array_length(v_crules),
     'tax_people', jsonb_array_length(v_people),
-    'entry_tax', jsonb_array_length(v_etax)
+    'entry_tax', (select count(*) from jsonb_array_elements(v_etax) x where x ->> 'kind' is not null or x ->> 'person_id' is not null)
   );
 end;
 $$;
@@ -1766,6 +1822,25 @@ $$;
 ALTER FUNCTION "public"."sync_opening_dates"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."trash_entry_receipt"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  if old.receipt_path is not null
+     and (tg_op = 'DELETE' or new.receipt_path is distinct from old.receipt_path)
+     and exists (select 1 from public.ledgers l where l.id = old.ledger_id) then
+    insert into public.receipt_trash (path, ledger_id) values (old.receipt_path, old.ledger_id)
+    on conflict (path) do nothing;
+  end if;
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."trash_entry_receipt"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."trg_entry_balanced"() RETURNS "trigger"
     LANGUAGE "plpgsql"
     SET "search_path" TO ''
@@ -1841,6 +1916,12 @@ begin
   if new.person_id is not null
      and not exists (select 1 from public.tax_people p where p.id = new.person_id and p.ledger_id = new.ledger_id) then
     raise exception '報稅對象不屬於這本帳本' using errcode = '23514';
+  end if;
+  -- 照片放上去的時間由這裡決定：換了照片才更新，拿掉照片就清掉
+  if tg_op = 'INSERT' or new.receipt_path is distinct from old.receipt_path then
+    new.receipt_added_at := case when new.receipt_path is null then null else now() end;
+  else
+    new.receipt_added_at := old.receipt_added_at;
   end if;
   return new;
 end;
@@ -2132,8 +2213,11 @@ CREATE TABLE IF NOT EXISTS "public"."entry_tax" (
     "ledger_id" "uuid" NOT NULL,
     "kind" "text",
     "person_id" "uuid",
+    "receipt_path" "text",
+    "receipt_added_at" timestamp with time zone,
     CONSTRAINT "entry_tax_kind_check" CHECK (("kind" = ANY (ARRAY['none'::"text", 'medical'::"text", 'insurance'::"text", 'nhi'::"text", 'donation'::"text", 'mortgage_interest'::"text", 'disaster'::"text"]))),
-    CONSTRAINT "entry_tax_not_empty" CHECK ((("kind" IS NOT NULL) OR ("person_id" IS NOT NULL)))
+    CONSTRAINT "entry_tax_not_empty" CHECK ((("kind" IS NOT NULL) OR ("person_id" IS NOT NULL) OR ("receipt_path" IS NOT NULL))),
+    CONSTRAINT "entry_tax_receipt_path_check" CHECK ((("receipt_path" IS NULL) OR ("receipt_path" ~ (((('^'::"text" || ("ledger_id")::"text") || '/'::"text") || ("entry_id")::"text") || '/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$'::"text"))))
 );
 
 
@@ -2141,6 +2225,14 @@ ALTER TABLE "public"."entry_tax" OWNER TO "postgres";
 
 
 COMMENT ON TABLE "public"."entry_tax" IS '每筆交易的報稅設定（里程碑 11）：kind 為空代表跟類別、none 代表不算；person_id 為空代表本人';
+
+
+
+COMMENT ON COLUMN "public"."entry_tax"."receipt_path" IS '收據照片在 Storage bucket receipts 的路徑：<ledger_id>/<entry_id>/<隨機 uuid>.jpg；空的代表沒有照片';
+
+
+
+COMMENT ON COLUMN "public"."entry_tax"."receipt_added_at" IS '照片放上去的時間（觸發器設定，不能自己填）';
 
 
 
@@ -2294,6 +2386,20 @@ COMMENT ON COLUMN "public"."profiles"."year_review_order" IS '年度回顧五張
 
 
 
+CREATE TABLE IF NOT EXISTS "public"."receipt_trash" (
+    "path" "text" NOT NULL,
+    "ledger_id" "uuid" NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "public"."receipt_trash" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."receipt_trash" IS '待刪的收據照片檔（里程碑 11）：觸發器寫入，前端用 Storage API 刪檔後刪掉這一列';
+
+
+
 CREATE TABLE IF NOT EXISTS "public"."recurring_rules" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "ledger_id" "uuid" NOT NULL,
@@ -2441,6 +2547,11 @@ ALTER TABLE ONLY "public"."profiles"
 
 
 
+ALTER TABLE ONLY "public"."receipt_trash"
+    ADD CONSTRAINT "receipt_trash_pkey" PRIMARY KEY ("path");
+
+
+
 ALTER TABLE ONLY "public"."recurring_rules"
     ADD CONSTRAINT "recurring_rules_pkey" PRIMARY KEY ("id");
 
@@ -2508,6 +2619,10 @@ CREATE INDEX "inbox_items_pending_idx" ON "public"."inbox_items" USING "btree" (
 
 
 CREATE INDEX "ledgers_owner_idx" ON "public"."ledgers" USING "btree" ("owner_id");
+
+
+
+CREATE INDEX "receipt_trash_ledger_idx" ON "public"."receipt_trash" USING "btree" ("ledger_id");
 
 
 
@@ -2604,6 +2719,10 @@ CREATE OR REPLACE TRIGGER "entry_lines_check_refs" BEFORE INSERT OR UPDATE ON "p
 
 
 CREATE OR REPLACE TRIGGER "entry_lines_row_cap" AFTER INSERT ON "public"."entry_lines" REFERENCING NEW TABLE AS "inserted" FOR EACH STATEMENT EXECUTE FUNCTION "public"."enforce_ledger_row_cap"('300000', '分錄');
+
+
+
+CREATE OR REPLACE TRIGGER "entry_tax_receipt_trash" AFTER DELETE OR UPDATE OF "receipt_path" ON "public"."entry_tax" FOR EACH ROW EXECUTE FUNCTION "public"."trash_entry_receipt"();
 
 
 
@@ -2955,6 +3074,17 @@ CREATE POLICY "profiles: 本人讀取" ON "public"."profiles" FOR SELECT TO "aut
 
 
 
+ALTER TABLE "public"."receipt_trash" ENABLE ROW LEVEL SECURITY;
+
+
+CREATE POLICY "receipt_trash: 帳本擁有者刪" ON "public"."receipt_trash" FOR DELETE TO "authenticated" USING ("public"."is_ledger_owner"("ledger_id"));
+
+
+
+CREATE POLICY "receipt_trash: 帳本擁有者讀" ON "public"."receipt_trash" FOR SELECT TO "authenticated" USING ("public"."is_ledger_owner"("ledger_id"));
+
+
+
 ALTER TABLE "public"."recurring_rules" ENABLE ROW LEVEL SECURITY;
 
 
@@ -3064,6 +3194,12 @@ GRANT ALL ON FUNCTION "public"."enforce_ledger_row_cap"() TO "service_role";
 
 
 
+REVOKE ALL ON FUNCTION "public"."expire_receipts"("p_ledger" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."expire_receipts"("p_ledger" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."expire_receipts"("p_ledger" "uuid") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."find_possible_duplicates"("p_ledger" "uuid", "p_items" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."find_possible_duplicates"("p_ledger" "uuid", "p_items" "jsonb") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."find_possible_duplicates"("p_ledger" "uuid", "p_items" "jsonb") TO "service_role";
@@ -3146,6 +3282,12 @@ GRANT ALL ON FUNCTION "public"."net_worth_by_month"("p_ledger" "uuid", "p_from" 
 
 
 
+REVOKE ALL ON FUNCTION "public"."receipt_object_ok"("p_name" "text", "p_need_entry" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."receipt_object_ok"("p_name" "text", "p_need_entry" boolean) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."receipt_object_ok"("p_name" "text", "p_need_entry" boolean) TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."recurrence_on_or_after"("p_frequency" "text", "p_day" integer, "p_weekday" integer, "p_month" integer, "p_from" "date") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."recurrence_on_or_after"("p_frequency" "text", "p_day" integer, "p_weekday" integer, "p_month" integer, "p_from" "date") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."recurrence_on_or_after"("p_frequency" "text", "p_day" integer, "p_weekday" integer, "p_month" integer, "p_from" "date") TO "service_role";
@@ -3211,6 +3353,11 @@ GRANT ALL ON FUNCTION "public"."suggest_category"("p_ledger" "uuid", "p_merchant
 
 REVOKE ALL ON FUNCTION "public"."sync_opening_dates"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."sync_opening_dates"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."trash_entry_receipt"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."trash_entry_receipt"() TO "service_role";
 
 
 
@@ -3326,6 +3473,11 @@ GRANT ALL ON TABLE "public"."merchants" TO "service_role";
 
 GRANT SELECT,MAINTAIN,UPDATE ON TABLE "public"."profiles" TO "authenticated";
 GRANT ALL ON TABLE "public"."profiles" TO "service_role";
+
+
+
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE "public"."receipt_trash" TO "authenticated";
+GRANT ALL ON TABLE "public"."receipt_trash" TO "service_role";
 
 
 

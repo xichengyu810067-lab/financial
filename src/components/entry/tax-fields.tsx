@@ -16,7 +16,9 @@ import {
   TAX_RELATION_LABELS,
   type TaxOverride,
 } from "@/lib/ledger/tax-model";
+import type { ReceiptChange } from "@/lib/ledger/receipt-model";
 import type { Account } from "@/lib/ledger/types";
+import { ReceiptField } from "./receipt-field";
 
 /** 表單上的報稅選擇：kind 為 null＝跟類別；personId 為 null＝本人 */
 export interface TaxChoice {
@@ -33,19 +35,26 @@ interface TaxFieldsProps {
   accountsById: Map<string, Account>;
   value: TaxChoice;
   onChange: (value: TaxChoice) => void;
+  /** 收據照片（PR C）：原本的照片、表單上的變更、交易日期 */
+  receipt: {
+    existingPath: string | null;
+    change: ReceiptChange | undefined;
+    onChange: (change: ReceiptChange | undefined) => void;
+    entryDate: string;
+  };
 }
 
 /**
  * 記一筆表單的「報稅」區塊（里程碑 11）：類別有報稅項目、這筆改過，或按了「算進報稅」才出現。
- * 可以改項目（跟類別／某一項／不算）和是誰的（本人、配偶、家人）。
+ * 可以改項目（跟類別／某一項／不算）和是誰的（本人、配偶、家人）；算進報稅的話還可以放一張收據照片。
  */
-export function TaxFields({ ledgerId, categoryId, accountsById, value, onChange }: TaxFieldsProps) {
+export function TaxFields({ ledgerId, categoryId, accountsById, value, onChange, receipt }: TaxFieldsProps) {
   const { data: people } = useTaxPeople(ledgerId);
   const [opened, setOpened] = useState(false);
   const categoryTax = categoryTaxKind(categoryId, accountsById);
   const changed = value.kind !== null || value.personId !== null;
 
-  if (!categoryTax && !opened && !changed) {
+  if (!categoryTax && !opened && !changed && !receipt.existingPath) {
     return (
       <div>
         <Button type="button" variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setOpened(true)}>
@@ -115,6 +124,10 @@ export function TaxFields({ ledgerId, categoryId, accountsById, value, onChange 
           </Select>
         </Field>
       </div>
+      {/* 照片只有算進報稅時才需要；原本有照片的話一直顯示，才能刪掉 */}
+      {(effective || receipt.existingPath) && (
+        <ReceiptField existingPath={receipt.existingPath} change={receipt.change} onChange={receipt.onChange} entryDate={receipt.entryDate} />
+      )}
     </fieldset>
   );
 }
